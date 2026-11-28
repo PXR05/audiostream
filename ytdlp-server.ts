@@ -55,7 +55,7 @@ function buildBaseArgs(): string[] {
 
   args.push(
     "-f",
-    "bestaudio",
+    "bestaudio/best",
     "-x",
     "--audio-format",
     "opus",
