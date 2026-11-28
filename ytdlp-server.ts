@@ -1,7 +1,9 @@
 const PORT = Number(Deno.env.get("PORT") || "8080");
 const TEMP_DIR = Deno.env.get("TEMP_DIR") || "/tmp/ytdlp";
+const CACHE_DIR = Deno.env.get("CACHE_DIR") || "/tmp/ytdlp-cache";
 const COOKIES_PATH = Deno.env.get("COOKIES_PATH") || "/app/cookies.txt";
 const FILE_TTL_MS = Number(Deno.env.get("FILE_TTL_SECONDS") || "600") * 1000;
+const POT_PORT = Number(Deno.env.get("POT_PORT") || "4416");
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
@@ -27,7 +29,12 @@ function hasCookies(): boolean {
 
 function buildBaseArgs(): string[] {
   const client = (Deno.env.get("YOUTUBE_CLIENT") || "").trim();
-  const args: string[] = ["--no-cache-dir"];
+  const args: string[] = [
+    "--cache-dir",
+    CACHE_DIR,
+    "--remote-components",
+    "ejs:github",
+  ];
 
   if (hasCookies()) {
     args.push("--cookies", COOKIES_PATH);
@@ -310,7 +317,45 @@ async function handleDownload(req: Request): Promise<Response> {
   });
 }
 
+async function startPotServer(): Promise<void> {
+  try {
+    const child = new Deno.Command("bgutil-pot", {
+      args: ["server", "--host", "127.0.0.1", "--port", String(POT_PORT)],
+      stdout: "inherit",
+      stderr: "inherit",
+    }).spawn();
+
+    console.log(`[ytdlp-bridge] started bgutil-pot server on 127.0.0.1:${POT_PORT}`);
+
+    child.status.then((st) => {
+      console.warn(
+        `[ytdlp-bridge] bgutil-pot exited (code=${st.code}), restarting in 3s...`,
+      );
+      setTimeout(() => {
+        void startPotServer();
+      }, 3000);
+    });
+  } catch (err) {
+    console.warn(
+      `[ytdlp-bridge] bgutil-pot not started: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
+async function isPotServerReady(): Promise<boolean> {
+  try {
+    const resp = await fetch(`http://127.0.0.1:${POT_PORT}/ping`, {
+      signal: AbortSignal.timeout(1500),
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
 await Deno.mkdir(TEMP_DIR, { recursive: true });
+await Deno.mkdir(CACHE_DIR, { recursive: true });
+await startPotServer();
 const startupVersion = await getYtDlpVersion().catch(() => "unknown");
 console.log(
   `[ytdlp-bridge] listening on :${PORT} (yt-dlp ${startupVersion}, cookies=${hasCookies()})`,
@@ -325,6 +370,7 @@ Deno.serve({ hostname: "0.0.0.0", port: PORT }, async (req) => {
         ok: true,
         version: await getYtDlpVersion(),
         hasCookies: hasCookies(),
+        potReady: await isPotServerReady(),
       });
     } catch (err) {
       return Response.json(
