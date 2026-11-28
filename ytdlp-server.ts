@@ -33,7 +33,17 @@ function hasCookies(): boolean {
   }
 }
 
-function buildBaseArgs(): string[] {
+function prepareWritableCookies(targetPath: string): string | null {
+  if (!hasCookies()) return null;
+  try {
+    Deno.copyFileSync(COOKIES_PATH, targetPath);
+    return targetPath;
+  } catch {
+    return null;
+  }
+}
+
+function buildBaseArgs(cookiesFile: string | null): string[] {
   const client = (Deno.env.get("YOUTUBE_CLIENT") || "").trim();
   const args: string[] = [
     "--cache-dir",
@@ -42,8 +52,8 @@ function buildBaseArgs(): string[] {
     "ejs:github",
   ];
 
-  if (hasCookies()) {
-    args.push("--cookies", COOKIES_PATH);
+  if (cookiesFile) {
+    args.push("--cookies", cookiesFile);
   }
   if (
     client &&
@@ -195,9 +205,12 @@ async function handlePlaylistInfo(req: Request): Promise<Response> {
     return Response.json({ error: "Missing url" }, { status: 400 });
   }
 
+  const tempCookiesPath = `${TEMP_DIR}/playlist_${crypto.randomUUID().replaceAll("-", "")}_cookies.txt`;
+  const cookiesFile = prepareWritableCookies(tempCookiesPath);
+
   const args = [
     "--no-cache-dir",
-    ...(hasCookies() ? ["--cookies", COOKIES_PATH] : []),
+    ...(cookiesFile ? ["--cookies", cookiesFile] : []),
     "--user-agent",
     USER_AGENT,
     "--ignore-errors",
@@ -236,6 +249,11 @@ async function handlePlaylistInfo(req: Request): Promise<Response> {
     return Response.json({ entries, stderr, exitCode: out.code });
   } finally {
     req.signal.removeEventListener("abort", onAbort);
+    if (cookiesFile) {
+      try {
+        Deno.removeSync(cookiesFile);
+      } catch {}
+    }
   }
 }
 
@@ -256,9 +274,10 @@ async function handleDownload(req: Request): Promise<Response> {
   const jobDir = `${TEMP_DIR}/${fileId}`;
   const outputPath = `${jobDir}/${fileId}.opus`;
   await Deno.mkdir(jobDir, { recursive: true });
+  const cookiesFile = prepareWritableCookies(`${jobDir}/cookies.txt`);
 
   const args = [
-    ...buildBaseArgs(),
+    ...buildBaseArgs(cookiesFile),
     "--newline",
     "--no-playlist",
     "-o",
