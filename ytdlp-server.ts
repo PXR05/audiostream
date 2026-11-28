@@ -4,6 +4,12 @@ const CACHE_DIR = Deno.env.get("CACHE_DIR") || "/tmp/ytdlp-cache";
 const COOKIES_PATH = Deno.env.get("COOKIES_PATH") || "/app/cookies.txt";
 const FILE_TTL_MS = Number(Deno.env.get("FILE_TTL_SECONDS") || "600") * 1000;
 const POT_PORT = Number(Deno.env.get("POT_PORT") || "4416");
+const YTDLP_CHANNEL = (Deno.env.get("YTDLP_CHANNEL") || "nightly")
+  .trim()
+  .toLowerCase();
+const OVERRIDE_BIN_PATH = "/tmp/yt-dlp";
+
+let ytdlpBin = "yt-dlp";
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
@@ -108,9 +114,61 @@ function scheduleCleanup(fileId: string): void {
   cleanupTimers.set(fileId, timer);
 }
 
+async function ensureYtDlpBinary(): Promise<void> {
+  if (YTDLP_CHANNEL === "bundled") {
+    ytdlpBin = "yt-dlp";
+    return;
+  }
+
+  const asset =
+    Deno.build.arch === "aarch64"
+      ? "yt-dlp_musllinux_aarch64"
+      : "yt-dlp_musllinux";
+  const repo =
+    YTDLP_CHANNEL === "stable" ? "yt-dlp/yt-dlp" : "yt-dlp/yt-dlp-nightly-builds";
+  const url = `https://github.com/${repo}/releases/latest/download/${asset}`;
+  const partPath = `${OVERRIDE_BIN_PATH}.part`;
+
+  try {
+    console.log(`[ytdlp-bridge] fetching ${YTDLP_CHANNEL} yt-dlp (${asset})...`);
+    const resp = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+    if (!resp.ok || !resp.body) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+
+    const file = await Deno.open(partPath, {
+      create: true,
+      write: true,
+      truncate: true,
+    });
+    try {
+      await resp.body.pipeTo(file.writable);
+    } catch (err) {
+      try {
+        file.close();
+      } catch {}
+      throw err;
+    }
+
+    await Deno.chmod(partPath, 0o755);
+    await Deno.rename(partPath, OVERRIDE_BIN_PATH);
+    ytdlpBin = OVERRIDE_BIN_PATH;
+    cachedVersion = null;
+    console.log(`[ytdlp-bridge] updated yt-dlp binary to ${OVERRIDE_BIN_PATH}`);
+  } catch (err) {
+    try {
+      Deno.removeSync(partPath);
+    } catch {}
+    console.warn(
+      `[ytdlp-bridge] failed to fetch ${YTDLP_CHANNEL} yt-dlp, using bundled binary: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    ytdlpBin = "yt-dlp";
+  }
+}
+
 async function getYtDlpVersion(): Promise<string> {
   if (cachedVersion) return cachedVersion;
-  const out = await new Deno.Command("yt-dlp", {
+  const out = await new Deno.Command(ytdlpBin, {
     args: ["--version"],
     stdout: "piped",
     stderr: "piped",
@@ -148,7 +206,7 @@ async function handlePlaylistInfo(req: Request): Promise<Response> {
     url,
   ];
 
-  const child = new Deno.Command("yt-dlp", {
+  const child = new Deno.Command(ytdlpBin, {
     args,
     stdout: "piped",
     stderr: "piped",
@@ -214,7 +272,7 @@ async function handleDownload(req: Request): Promise<Response> {
       const send = (payload: Record<string, unknown>) =>
         controller.enqueue(encoder.encode(JSON.stringify(payload) + "\n"));
 
-      const child = new Deno.Command("yt-dlp", {
+      const child = new Deno.Command(ytdlpBin, {
         args,
         stdout: "piped",
         stderr: "piped",
@@ -355,10 +413,11 @@ async function isPotServerReady(): Promise<boolean> {
 
 await Deno.mkdir(TEMP_DIR, { recursive: true });
 await Deno.mkdir(CACHE_DIR, { recursive: true });
+await ensureYtDlpBinary();
 await startPotServer();
 const startupVersion = await getYtDlpVersion().catch(() => "unknown");
 console.log(
-  `[ytdlp-bridge] listening on :${PORT} (yt-dlp ${startupVersion}, cookies=${hasCookies()})`,
+  `[ytdlp-bridge] listening on :${PORT} (yt-dlp ${startupVersion} via ${ytdlpBin}, cookies=${hasCookies()})`,
 );
 
 Deno.serve({ hostname: "0.0.0.0", port: PORT }, async (req) => {
