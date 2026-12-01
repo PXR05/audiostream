@@ -25,6 +25,9 @@ export const MAX_IMAGE_SIZE = parseSizeMbEnv(
   process.env.MAX_IMAGE_SIZE_MB,
   10,
 );
+const MULTIPART_OVERHEAD_BYTES = 1024 * 1024;
+export const MAX_REQUEST_BODY_SIZE =
+  Math.max(MAX_FILE_SIZE, MAX_IMAGE_SIZE) + MULTIPART_OVERHEAD_BYTES;
 export const ALLOWED_AUDIO_EXTENSIONS = [
   ".mp3",
   ".opus",

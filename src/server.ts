@@ -8,6 +8,7 @@ import { radioController } from "./modules/radio";
 import { RadioService } from "./modules/radio/service";
 import { userController } from "./modules/user";
 import { corsConfig } from "./utils/cors";
+import { MAX_REQUEST_BODY_SIZE } from "./utils/helpers";
 import { logger } from "./utils/logger";
 
 const PORT = parseInt(process.env.PORT || "3000", 10);
@@ -71,6 +72,7 @@ const app = new Elysia()
   .listen({
     port: PORT,
     hostname: HOST,
+    maxRequestBodySize: MAX_REQUEST_BODY_SIZE,
   });
 
 logger.info(
