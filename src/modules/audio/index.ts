@@ -230,6 +230,10 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
 
       const { body, contentType } = formatLyrics(lyrics, format, file.metadata?.duration);
       set.headers["content-type"] = contentType;
+      if (lyrics.attribution) {
+        set.headers["link"] = `<${lyrics.attribution.url}>; rel="via"`;
+        set.headers["access-control-expose-headers"] = "Link";
+      }
       return body;
     },
     {

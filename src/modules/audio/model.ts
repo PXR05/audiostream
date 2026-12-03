@@ -209,6 +209,7 @@ export namespace AudioModel {
     ]),
     source: t.Union([
       t.Literal("embedded"),
+      t.Literal("lrc-red"),
       t.Literal("lrclib"),
       t.Literal("betterlyrics"),
       t.Null(),
@@ -229,6 +230,7 @@ export namespace AudioModel {
       url: t.String(),
       text: t.Optional(t.String()),
     })),
+    songwriters: t.Optional(t.Array(t.String())),
   });
   export type lyricsResponse = typeof lyricsResponse.static;
 

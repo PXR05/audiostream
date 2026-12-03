@@ -4,6 +4,7 @@ import { AudioRepository } from "../../db/repositories/audio";
 import type { AudioModel } from "./model";
 import { logger } from "../../utils/logger";
 import { lookupBetterLyrics } from "./betterLyrics";
+import { lookupLrcRed } from "./lrcRed";
 
 const lrclibRecord = t.Object(
   {
@@ -146,8 +147,9 @@ async function loadLrclibLyrics(
   try {
     const record = await findRecord(url);
     if (!record) return unavailable;
+    const attribution = { name: "LRCLIB", url: "https://lrclib.net/" };
     if (record.instrumental) {
-      return { ...unavailable, status: "instrumental", source: "lrclib" };
+      return { ...unavailable, status: "instrumental", source: "lrclib", attribution };
     }
 
     const synced = parseLrc(record.syncedLyrics ?? "");
@@ -158,6 +160,7 @@ async function loadLrclibLyrics(
       source: "lrclib",
       plainText,
       lines: synced.lines,
+      attribution,
     };
   } catch (error) {
     logger.debug("LRCLIB lookup failed", String(error), { context: "AUDIO" });
@@ -186,18 +189,15 @@ export async function resolveLyrics(
   const artist = (
     metadata?.artist?.trim() || metadata?.artists?.[0]?.trim()
   )?.replace(/\s+-\s+Topic$/i, "");
-  if (!title || !artist) return unavailable;
+  const primaryArtist = artist?.includes(";")
+    ? metadata?.artists?.[0]?.trim() || artist.split(";", 1)[0].trim()
+    : undefined;
 
-  const url = new URL("https://lrclib.net/api/get");
-  url.searchParams.set("track_name", title);
-  url.searchParams.set("artist_name", artist);
   const album = metadata?.album?.trim();
-  if (album) url.searchParams.set("album_name", album);
   const duration = Math.round(metadata?.duration ?? 0);
-  if (duration >= 1 && duration <= 3600)
-    url.searchParams.set("duration", String(duration));
+  const isrc = metadata?.isrc;
 
-  const key = url.href;
+  const key = JSON.stringify([isrc, title, artist, primaryArtist, album, metadata?.duration]);
   const cached = cache.get(key);
   if (!refetch && cached && cached.expiresAt > Date.now()) return cached.result;
   if (cached && cached.expiresAt <= Date.now()) cache.delete(key);
@@ -206,18 +206,29 @@ export async function resolveLyrics(
   if (inFlight) return inFlight;
 
   const lookup = (async () => {
-    const betterLyrics = await lookupBetterLyrics({
-      title,
-      artist,
-      album,
-      duration: duration >= 1 ? duration : undefined,
-    });
+    const red = await lookupLrcRed({ isrc, title, artist, primaryArtist, album, duration: metadata?.duration });
+    if (red) return red;
+    if (!title || !artist) return red === null ? null : unavailable;
 
-    if (betterLyrics) return betterLyrics;
-    
-    const lrclib = await loadLrclibLyrics(url);
-    
-    return lrclib;
+    const artistNames = primaryArtist && primaryArtist !== artist ? [artist, primaryArtist] : [artist];
+    let failed = red === null;
+    for (const artistName of artistNames) {
+      const better = await lookupBetterLyrics({ title, artist: artistName, album, duration: duration || undefined });
+      if (better) return better;
+      failed ||= better === null;
+    }
+
+    const url = new URL("https://lrclib.net/api/get");
+    url.searchParams.set("track_name", title);
+    if (album) url.searchParams.set("album_name", album);
+    if (duration >= 1 && duration <= 3600) url.searchParams.set("duration", String(duration));
+    for (const artistName of artistNames) {
+      url.searchParams.set("artist_name", artistName);
+      const result = await loadLrclibLyrics(url);
+      if (result && result.status !== "unavailable") return result;
+      failed ||= result === null;
+    }
+    return failed ? null : unavailable;
   })();
   pending.set(key, lookup);
   try {

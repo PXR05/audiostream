@@ -10,6 +10,8 @@ It includes:
 - PostgreSQL persistence (Drizzle ORM)
 - Optional S3-compatible object storage support
 
+Lyrics are read from embedded tags first, then looked up in LRC.Red, Better Lyrics, and LRCLIB in that order. Set `LRC_RED_CONTACT_EMAIL` in the server environment to enable LRC.Red. To apply the current provider order to saved lyrics, refresh the track’s lyrics or request `GET /audio/:id/lyrics?refetch=true`.
+
 ## Deployment
 
 If you only want to deploy and run the service.
