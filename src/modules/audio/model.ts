@@ -191,6 +191,47 @@ export namespace AudioModel {
   });
   export type audioDetailResponse = typeof audioDetailResponse.static;
 
+  export const lyricsQuery = t.Object({
+    refetch: t.Optional(t.BooleanString()),
+    format: t.Optional(t.Union([
+      t.Literal("json"),
+      t.Literal("lrc"),
+      t.Literal("ttml"),
+    ])),
+  });
+
+  export const lyricsResponse = t.Object({
+    status: t.Union([
+      t.Literal("synced"),
+      t.Literal("plain"),
+      t.Literal("instrumental"),
+      t.Literal("unavailable"),
+    ]),
+    source: t.Union([
+      t.Literal("embedded"),
+      t.Literal("lrclib"),
+      t.Literal("betterlyrics"),
+      t.Null(),
+    ]),
+    plainText: t.Nullable(t.String()),
+    lines: t.Array(t.Object({
+      text: t.String(),
+      startMs: t.Integer({ minimum: 0 }),
+      endMs: t.Optional(t.Integer({ minimum: 0 })),
+      words: t.Optional(t.Array(t.Object({
+        text: t.String(),
+        startMs: t.Integer({ minimum: 0 }),
+        endMs: t.Optional(t.Integer({ minimum: 0 })),
+      }))),
+    })),
+    attribution: t.Optional(t.Object({
+      name: t.String(),
+      url: t.String(),
+      text: t.Optional(t.String()),
+    })),
+  });
+  export type lyricsResponse = typeof lyricsResponse.static;
+
   export const deleteResponse = t.Object({
     success: t.Boolean(),
     message: t.String(),

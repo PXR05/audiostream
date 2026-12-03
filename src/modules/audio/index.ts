@@ -1,10 +1,12 @@
-import { Elysia, t } from "elysia";
+import { Elysia, status, t } from "elysia";
 import { AudioService } from "./service";
 import { AudioModel } from "./model";
 import { authPlugin } from "../../utils/auth";
 import { Storage } from "../../utils/storage";
 import { ProviderRegistry } from "./providers";
 import { handleProviderDownload, handleCancelDownload } from "./handlers";
+import { getTrackLyrics } from "./lyrics";
+import { formatLyrics } from "./lyricsFormat";
 
 export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
   .use(authPlugin)
@@ -206,6 +208,39 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
       response: {
         200: AudioModel.audioDetailResponse,
         404: AudioModel.errorResponse,
+      },
+    },
+  )
+
+  .get(
+    "/:id/lyrics",
+    async ({ params: { id }, query: { format = "json", refetch = false }, auth, set }) => {
+      const file = await AudioService.getAudioById(id, auth.userId);
+      const lyrics = await getTrackLyrics(file, refetch);
+      if (!lyrics) {
+        return status(503, { error: "Lyrics lookup is temporarily unavailable" });
+      }
+      if (format === "json") return lyrics;
+      if (lyrics.status === "instrumental" || lyrics.status === "unavailable") {
+        set.status = 204;
+        set.headers["x-lyrics-status"] = lyrics.status;
+        set.headers["access-control-expose-headers"] = "X-Lyrics-Status";
+        return;
+      }
+
+      const { body, contentType } = formatLyrics(lyrics, format, file.metadata?.duration);
+      set.headers["content-type"] = contentType;
+      return body;
+    },
+    {
+      isAuth: true,
+      params: AudioModel.audioParams,
+      query: AudioModel.lyricsQuery,
+      response: {
+        200: t.Union([AudioModel.lyricsResponse, t.String()]),
+        204: t.Void(),
+        404: AudioModel.errorResponse,
+        503: AudioModel.errorResponse,
       },
     },
   )

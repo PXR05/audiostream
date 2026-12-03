@@ -10,6 +10,7 @@ import {
   primaryKey,
   vector,
 } from "drizzle-orm/pg-core";
+import type { AudioModel } from "../modules/audio/model";
 
 export const audioFiles = pgTable(
   "audio_files",
@@ -71,6 +72,15 @@ export const audioFiles = pgTable(
 
 export type AudioFile = typeof audioFiles.$inferSelect;
 export type NewAudioFile = typeof audioFiles.$inferInsert;
+
+export const audioLyrics = pgTable("audio_lyrics", {
+  audioFileId: text("audio_file_id")
+    .primaryKey()
+    .references(() => audioFiles.id, { onDelete: "cascade" }),
+  signature: text("signature").notNull(),
+  result: jsonb("result").$type<AudioModel.lyricsResponse>().notNull(),
+  fetchedAt: timestamp("fetched_at").notNull(),
+});
 
 export const users = pgTable(
   "users",

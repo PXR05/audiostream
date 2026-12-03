@@ -1,6 +1,7 @@
 import { db } from "../index";
 import {
   audioFiles,
+  audioLyrics,
   type NewAudioFile,
   type AudioFile,
   audioFileUsers,
@@ -15,6 +16,7 @@ import {
   count,
   and,
   gt,
+  lte,
   inArray,
   isNull,
 } from "drizzle-orm";
@@ -23,6 +25,22 @@ import { normalizeIsrc } from "../../utils/isrc";
 
 export abstract class AudioRepository {
   private static activeAudioCondition = isNull(audioFiles.deletedAt);
+
+  static async findLyrics(id: string, signature: string) {
+    const [saved] = await db
+      .select({ result: audioLyrics.result })
+      .from(audioLyrics)
+      .where(and(eq(audioLyrics.audioFileId, id), eq(audioLyrics.signature, signature)));
+    return saved?.result;
+  }
+
+  static async saveLyrics(entry: typeof audioLyrics.$inferInsert) {
+    await db.insert(audioLyrics).values(entry).onConflictDoUpdate({
+      target: audioLyrics.audioFileId,
+      set: { signature: entry.signature, result: entry.result, fetchedAt: entry.fetchedAt },
+      setWhere: lte(audioLyrics.fetchedAt, entry.fetchedAt),
+    });
+  }
 
   private static activeUserAccessCondition(userId: string) {
     return or(
