@@ -31,6 +31,8 @@ COPY --from=mwader/static-ffmpeg:latest /ffprobe /usr/local/bin/
 
 COPY --from=build /app/server.js ./server.js
 COPY --from=build /app/src/db/migrations ./src/db/migrations
+COPY --from=build /app/src/modules/admin/dashboard.* ./src/modules/admin/
+COPY --from=build /app/src/modules/admin/management.js ./src/modules/admin/
 COPY --from=build /app/node_modules/onnxruntime-node ./node_modules/onnxruntime-node
 COPY --from=build /app/node_modules/onnxruntime-common ./node_modules/onnxruntime-common
 COPY --from=build /app/node_modules/taglib-wasm ./node_modules/taglib-wasm

@@ -31,6 +31,7 @@ docker compose ps
 docker compose logs --tail=100
 ```
 
+- **Dashboard** · Open `/admin` on your API host and sign in as an administrator.
 - **Access** · The API defaults to `http://127.0.0.1:3000`. For public access, put it behind an HTTPS reverse proxy. Set `CORS_ORIGIN` if a browser frontend uses a different origin.
 - **Settings** · Edit `.env` and run `docker compose up --wait`. If startup fails, check the logs and rerun the installer with the same directory.
 - **Updates** · Back up PostgreSQL, the deployment files, and your uploads or S3 bucket. Run `docker compose pull && docker compose up --wait`.

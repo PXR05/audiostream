@@ -231,4 +231,21 @@ export const audioEmbeddings = pgTable(
 );
 
 export type AudioEmbedding = typeof audioEmbeddings.$inferSelect;
+
+export const adminImports = pgTable(
+  "admin_imports",
+  {
+    id: text("id").primaryKey(),
+    source: text("source").$type<"youtube" | "tidal" | "file">().notNull(),
+    url: text("url"),
+    label: text("label").notNull(),
+    state: text("state").$type<"running" | "cancelling" | "cancelled" | "complete" | "failed">().notNull(),
+    message: text("message").notNull(),
+    progress: real("progress"),
+    attempt: integer("attempt").notNull().default(1),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("admin_imports_created_at_idx").on(table.createdAt)],
+);
 export type NewAudioEmbedding = typeof audioEmbeddings.$inferInsert;

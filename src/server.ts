@@ -1,6 +1,7 @@
 import { cors } from "@elysiajs/cors";
 import openapi from "@elysiajs/openapi";
 import { Elysia } from "elysia";
+import { adminController } from "./modules/admin";
 import { audioController } from "./modules/audio";
 import { authController } from "./modules/auth";
 import { playlistController } from "./modules/playlist";
@@ -20,7 +21,7 @@ const app = new Elysia()
   .get("/", () => ({ message: ":)" }))
   .get("/health", () => ({ status: "ok", timestamp: new Date().toISOString() }))
   .onBeforeHandle(({ request, cookie }) => {
-    if (process.env.NODE_ENV === "production") return;
+    if (process.env.NODE_ENV === "production" || new URL(request.url).pathname.startsWith("/admin")) return;
 
     const headers = request.headers.toJSON();
     const cookies = cookie ?? {};
@@ -43,6 +44,7 @@ const app = new Elysia()
   .use(audioController)
   .use(playlistController)
   .use(userController)
+  .use(adminController)
   .onError(({ request, code, error, set }) => {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";

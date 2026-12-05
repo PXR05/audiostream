@@ -1,5 +1,8 @@
 import { argon2id, argon2Verify } from "hash-wasm";
+import { eq } from "drizzle-orm";
+import { db } from "../../db";
 import { UserRepository, SessionRepository } from "../../db/repositories";
+import { sessions, users } from "../../db/schema";
 import { logger } from "../../utils/logger";
 import type { AuthModel } from "./model";
 
@@ -57,7 +60,7 @@ export async function validateSession(
       await SessionRepository.updateActivity(sessionId);
     } catch (error) {
       logger.warn(
-        `Failed to refresh session activity for ${sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+        `Failed to refresh session activity: ${error instanceof Error ? error.message : String(error)}`,
         { context: "AUTH" },
       );
     }
@@ -72,12 +75,11 @@ export async function validateSession(
 }
 
 export abstract class AuthService {
-  static async register(
+  static async createAccount(
     username: string,
     password: string,
     role: "admin" | "user" = "user",
-    userAgent?: string
-  ): Promise<AuthModel.RegisterResponse> {
+  ) {
     const existingUser = await UserRepository.findByUsername(username);
     if (existingUser) {
       throw new Error("Username already exists");
@@ -103,19 +105,23 @@ export abstract class AuthService {
       lastLoginAt: null,
     });
 
-    const session = await SessionRepository.create(user.id, userAgent);
-
     logger.info(`User registered: ${username} (id: ${id}, role: ${role})`, {
       context: "AUTH",
     });
+    return { id: user.id, username: user.username, role: user.role };
+  }
 
+  static async register(
+    username: string,
+    password: string,
+    role: "admin" | "user" = "user",
+    userAgent?: string,
+  ): Promise<AuthModel.RegisterResponse> {
+    const user = await this.createAccount(username, password, role);
+    const session = await SessionRepository.create(user.id, userAgent);
     return {
       message: "User registered successfully",
-      user: {
-        id: user.id,
-        username: user.username,
-        role: user.role,
-      },
+      user,
       sessionId: session.id,
     };
   }
@@ -123,7 +129,8 @@ export abstract class AuthService {
   static async login(
     username: string,
     password: string,
-    userAgent?: string
+    userAgent?: string,
+    requiredRole?: "admin",
   ): Promise<AuthModel.LoginResponse> {
     const user = await UserRepository.findByUsername(username);
     if (!user) {
@@ -134,13 +141,16 @@ export abstract class AuthService {
     if (!isValid) {
       throw new Error("Invalid username or password");
     }
+    if (requiredRole && user.role !== requiredRole) {
+      throw new Error("Invalid username or password");
+    }
 
     await UserRepository.updateLastLogin(user.id);
 
     const session = await SessionRepository.create(user.id, userAgent);
 
     logger.info(
-      `User logged in: ${username} (id: ${user.id}, session: ${session.id})`,
+      `User logged in: ${username} (id: ${user.id})`,
       {
         context: "AUTH",
       }
@@ -259,7 +269,7 @@ export abstract class AuthService {
       throw new Error("Session not found");
     }
 
-    logger.info(`Session revoked: ${sessionId}`, { context: "AUTH" });
+    logger.info("Session revoked", { context: "AUTH" });
 
     return {
       message: "Logged out successfully",
@@ -272,6 +282,17 @@ export abstract class AuthService {
       context: "AUTH",
     });
     return count;
+  }
+
+  static async resetPassword(userId: string, password: string) {
+    const passwordHash = await hashPassword(password);
+    return db.transaction(async (tx) => {
+      const [user] = await tx.update(users).set({ passwordHash })
+        .where(eq(users.id, userId)).returning({ id: users.id });
+      if (!user) return false;
+      await tx.update(sessions).set({ isRevoked: 1 }).where(eq(sessions.userId, userId));
+      return true;
+    });
   }
 
   static async getUserSessions(

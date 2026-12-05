@@ -23,7 +23,7 @@ export function getDb() {
     if (!dbUrl) throw new Error("[DB] DATABASE_URL is not set");
 
     if (cluster.isPrimary) {
-      logger.debug(`Connecting to database at ${dbUrl}`);
+      logger.debug("Initializing PostgreSQL connection");
     }
 
     pool = new Pool({

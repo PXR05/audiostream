@@ -1,0 +1,926 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AudioStream Admin</title>
+    <link rel="stylesheet" href="/admin/dashboard.css" />
+    <script src="/admin/dashboard.js" defer></script>
+    <script src="/admin/management.js" defer></script>
+  </head>
+
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar" id="topbar" hidden>
+      <div class="shell masthead">
+        <a class="brand" href="/admin">AudioStream</a>
+        <nav class="header-nav" aria-label="Dashboard sections">
+          <a href="/admin" data-nav="overview">Overview</a>
+          <a href="/admin/library" data-nav="library">Library</a>
+          <a href="/admin/imports" data-nav="imports">Imports</a>
+          <a href="/admin/playlists" data-nav="playlists">Playlists</a>
+          <a href="/admin/users" data-nav="users">Users</a>
+          <a href="/admin/system" data-nav="system">System</a>
+        </nav>
+        <button
+          id="drawer-open"
+          class="button quiet menu-toggle"
+          type="button"
+          aria-label="Open navigation menu"
+          aria-expanded="false"
+          aria-controls="nav-drawer"
+        >
+          <span class="menu-icon" aria-hidden="true"
+            ><i></i><i></i><i></i
+          ></span>
+          Menu
+        </button>
+      </div>
+    </header>
+
+    <main class="shell" id="main">
+      <section
+        class="sign-in"
+        id="sign-in"
+        hidden
+        aria-labelledby="login-title"
+      >
+        <h1 id="login-title">Admin sign-in</h1>
+        <p class="muted">Use your AudioStream administrator account.</p>
+        <form id="login-form" class="stack">
+          <label
+            >Username
+            <input
+              name="username"
+              autocomplete="username"
+              maxlength="255"
+              required
+          /></label>
+          <label
+            >Password
+            <input
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              maxlength="4096"
+              required
+          /></label>
+          <p class="feedback" id="login-feedback" role="status"></p>
+          <button class="button primary">Sign in</button>
+        </form>
+      </section>
+
+      <div id="dashboard" hidden>
+        <p class="feedback" id="account-feedback" role="status"></p>
+        <div class="page-heading">
+          <h1 id="page-title">Overview</h1>
+        </div>
+
+        <section
+          class="section"
+          data-page="overview"
+          aria-labelledby="overview-title"
+        >
+          <div class="section-heading">
+            <h2 id="overview-title">Instance totals</h2>
+          </div>
+          <div
+            id="overview-totals"
+            class="health-grid"
+            aria-live="polite"
+          ></div>
+        </section>
+
+        <section
+          class="section"
+          data-page="overview system"
+          id="status"
+          aria-labelledby="status-title"
+        >
+          <div class="section-heading">
+            <h2 id="status-title">Server status</h2>
+            <div class="status-controls">
+              <time id="status-checked" hidden></time>
+              <button
+                class="button secondary"
+                id="refresh-status"
+                type="button"
+              >
+                Refresh
+              </button>
+            </div>
+          </div>
+          <div class="health-grid" id="health-grid" aria-live="polite">
+            <p class="muted">Checking services…</p>
+          </div>
+        </section>
+
+        <section
+          class="section"
+          data-page="imports"
+          id="imports"
+          aria-labelledby="imports-title"
+        >
+          <div class="section-heading">
+            <h2 id="imports-title">New import</h2>
+          </div>
+          <div class="composer-panel">
+            <div
+              class="tablist"
+              role="tablist"
+              aria-label="Import method"
+              data-tabs="imports"
+            >
+              <button
+                type="button"
+                role="tab"
+                id="tab-import-link"
+                aria-selected="true"
+                data-tab-target="panel-import-link"
+              >
+                Paste link
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-import-upload"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-target="panel-import-upload"
+              >
+                Upload files
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-import-search"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-target="panel-import-search"
+              >
+                Search provider
+              </button>
+            </div>
+            <div
+              role="tabpanel"
+              id="panel-import-link"
+              aria-labelledby="tab-import-link"
+              class="tab-panel"
+            >
+              <div class="tab-panel-inner">
+                <form id="link-form" class="link-form">
+                  <label
+                    >Source
+                    <select name="source">
+                      <option value="youtube">YouTube</option>
+                      <option value="tidal">TIDAL</option>
+                    </select>
+                  </label>
+                  <label
+                    >Track, album or playlist link
+                    <input
+                      type="url"
+                      name="url"
+                      placeholder="Paste a YouTube or TIDAL URL"
+                      maxlength="2048"
+                      required
+                  /></label>
+                  <button class="button primary">Start import</button>
+                </form>
+                <p class="hint muted">
+                  Source auto-detects when you paste a YouTube or TIDAL link.
+                </p>
+              </div>
+            </div>
+            <div
+              role="tabpanel"
+              id="panel-import-upload"
+              aria-labelledby="tab-import-upload"
+              class="tab-panel"
+              hidden
+            >
+              <div class="tab-panel-inner">
+                <div class="dropzone" id="import-dropzone">
+                  <p class="dropzone-title">Drop audio files here</p>
+                  <p class="muted dropzone-formats">
+                    MP3 · FLAC · WAV · OPUS · M4A · AAC · OGG
+                  </p>
+                  <button
+                    class="button primary"
+                    id="upload-button"
+                    type="button"
+                  >
+                    Choose audio files
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div
+              role="tabpanel"
+              id="panel-import-search"
+              aria-labelledby="tab-import-search"
+              class="tab-panel"
+              hidden
+            >
+              <div class="tab-panel-inner">
+                <form id="provider-search" class="management-form">
+                  <label
+                    >Source
+                    <select name="source">
+                      <option value="youtube">YouTube</option>
+                      <option value="tidal">TIDAL</option>
+                    </select></label
+                  >
+                  <label
+                    >Title or artist
+                    <input type="search" name="q" maxlength="200" required
+                  /></label>
+                  <button class="button secondary">Search provider</button>
+                </form>
+                <ul class="record-list" id="provider-results"></ul>
+              </div>
+            </div>
+          </div>
+          <p class="feedback" id="import-feedback" role="status"></p>
+          <div class="list-panel">
+            <h3>Import history</h3>
+            <ul id="import-list" class="import-list"></ul>
+            <p class="empty muted" id="import-empty">Loading imports…</p>
+            <div class="pagination" id="import-pages" hidden>
+              <button class="button secondary" id="import-prev" type="button">
+                Previous
+              </button>
+              <span id="import-page-number"></span>
+              <button class="button secondary" id="import-next" type="button">
+                Next
+              </button>
+            </div>
+          </div>
+          <input
+            id="audio-file"
+            type="file"
+            accept=".mp3,.opus,.wav,.flac,.m4a,.aac,.ogg"
+            multiple
+            hidden
+          />
+        </section>
+
+        <section
+          class="section"
+          data-page="library"
+          id="library"
+          aria-labelledby="library-title"
+        >
+          <div class="section-heading library-heading">
+            <h2 id="library-title">Track library</h2>
+            <form id="search-form" class="search-form" role="search">
+              <label class="sr-only" for="track-query"
+                >Search tracks by title, artist or album</label
+              >
+              <input
+                type="search"
+                id="track-query"
+                name="query"
+                placeholder="Search title, artist or album"
+                title="Press / to search"
+                maxlength="200"
+              />
+              <label class="sr-only" for="track-source">Source</label>
+              <select id="track-source" name="source">
+                <option value="">All sources</option>
+                <option value="youtube">YouTube</option>
+                <option value="tidal">TIDAL</option>
+                <option value="file">Upload</option>
+              </select>
+              <label class="sr-only" for="track-sort">Order tracks by</label>
+              <select id="track-sort" name="sort">
+                <option value="recent">Newest first</option>
+                <option value="title">Title</option>
+                <option value="artist">Artist</option>
+                <option value="duration">Longest first</option>
+              </select>
+              <button class="button secondary">Search</button>
+              <button
+                class="button quiet"
+                id="clear-filters"
+                type="button"
+                hidden
+              >
+                Clear
+              </button>
+            </form>
+          </div>
+          <div>
+            <p
+              class="feedback library-feedback"
+              id="library-feedback"
+              role="status"
+            ></p>
+            <div class="table-scroll">
+              <table id="track-table" hidden>
+                <thead>
+                  <tr>
+                    <th scope="col">Track</th>
+                    <th scope="col" class="track-detail">Source</th>
+                    <th scope="col" class="track-detail">Format</th>
+                    <th scope="col" class="track-detail num">Duration</th>
+                    <th scope="col" class="actions-col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="track-list"></tbody>
+              </table>
+            </div>
+            <p class="empty muted" id="library-empty">Loading tracks…</p>
+            <div class="pagination" id="pagination" hidden>
+              <button class="button quiet" id="prev-page" type="button">
+                Previous
+              </button>
+              <span id="page-number"></span>
+              <button class="button quiet" id="next-page" type="button">
+                Next
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" data-page="playlists">
+          <div class="section-heading">
+            <h2>Playlists</h2>
+            <button
+              class="button primary"
+              id="open-playlist-create"
+              type="button"
+            >
+              New playlist
+            </button>
+          </div>
+          <p id="playlists-feedback" class="feedback" role="status"></p>
+          <div class="workspace-split" id="playlists-workspace">
+            <div class="workspace-sidebar">
+              <label
+                >Find a playlist
+                <input
+                  id="playlist-filter"
+                  type="search"
+                  placeholder="Filter by name or owner"
+                  title="Press / to filter"
+              /></label>
+              <ul class="record-list" id="playlist-list"></ul>
+            </div>
+            <div id="playlist-placeholder" class="workspace-empty">
+              <p class="muted">
+                Select a playlist to edit its details, reorder tracks, or add
+                music from the owner’s library.
+              </p>
+            </div>
+            <div id="playlist-detail" class="workspace-detail" hidden>
+              <button
+                type="button"
+                class="button quiet mobile-back"
+                id="playlist-back"
+              >
+                ← All playlists
+              </button>
+              <div class="detail-header">
+                <div
+                  class="thumb detail-thumb"
+                  id="playlist-detail-cover"
+                  aria-hidden="true"
+                ></div>
+                <div class="detail-title-group">
+                  <h3 id="playlist-detail-title"></h3>
+                  <span id="playlist-track-count" class="badge"></span>
+                </div>
+              </div>
+              <div
+                class="tablist"
+                role="tablist"
+                aria-label="Playlist sections"
+                data-tabs="playlist-detail"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-playlist-tracks"
+                  aria-selected="true"
+                  data-tab-target="panel-playlist-tracks"
+                >
+                  Tracks
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-playlist-settings"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-tab-target="panel-playlist-settings"
+                >
+                  Settings
+                </button>
+              </div>
+              <div
+                role="tabpanel"
+                id="panel-playlist-tracks"
+                aria-labelledby="tab-playlist-tracks"
+                class="tab-panel"
+              >
+                <div class="tab-panel-inner">
+                  <ol class="record-list" id="playlist-tracks"></ol>
+                  <form id="playlist-search" class="management-form">
+                    <label
+                      >Add tracks from the owner's library
+                      <input name="q" type="search" required maxlength="200"
+                    /></label>
+                    <button class="button secondary">Find tracks</button>
+                  </form>
+                  <ul class="record-list" id="playlist-results"></ul>
+                </div>
+              </div>
+              <div
+                role="tabpanel"
+                id="panel-playlist-settings"
+                aria-labelledby="tab-playlist-settings"
+                class="tab-panel"
+                hidden
+              >
+                <div class="tab-panel-inner">
+                  <form id="playlist-edit" class="stack">
+                    <label
+                      >Name <input name="name" maxlength="120" required
+                    /></label>
+                    <label
+                      >Replace cover
+                      <input name="coverImage" type="file" accept="image/*"
+                    /></label>
+                    <div
+                      class="cover-preview"
+                      id="playlist-edit-preview"
+                      hidden
+                    >
+                      <img alt="Selected cover preview" />
+                      <span class="muted">New cover preview</span>
+                    </div>
+                    <div>
+                      <button class="button secondary">Save playlist</button>
+                    </div>
+                  </form>
+                  <div class="danger-zone">
+                    <p class="muted">
+                      Removing a playlist keeps its tracks in the library.
+                    </p>
+                    <button
+                      id="playlist-remove"
+                      type="button"
+                      class="button danger-quiet"
+                    >
+                      Remove playlist
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" data-page="users">
+          <div class="section-heading">
+            <h2>User accounts</h2>
+            <button class="button primary" id="open-user-create" type="button">
+              New account
+            </button>
+          </div>
+          <p id="users-feedback" class="feedback" role="status"></p>
+          <div class="workspace-split" id="users-workspace">
+            <div class="workspace-sidebar">
+              <label
+                >Find an account
+                <input
+                  id="user-filter"
+                  type="search"
+                  placeholder="Filter by username"
+                  title="Press / to filter"
+              /></label>
+              <ul class="record-list" id="user-list"></ul>
+            </div>
+            <div id="user-placeholder" class="workspace-empty">
+              <p class="muted">
+                Select an account to manage its role, reset its password, or
+                inspect active sessions.
+              </p>
+            </div>
+            <div id="user-detail" class="workspace-detail" hidden>
+              <button
+                type="button"
+                class="button quiet mobile-back"
+                id="user-back"
+              >
+                ← All accounts
+              </button>
+              <div class="detail-header">
+                <h3 id="user-name"></h3>
+                <span id="user-role-badge" class="badge"></span>
+              </div>
+              <p id="user-info" class="muted"></p>
+              <div
+                class="tablist"
+                role="tablist"
+                aria-label="Account sections"
+                data-tabs="user-detail"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-user-sessions"
+                  aria-selected="true"
+                  data-tab-target="panel-user-sessions"
+                >
+                  Sessions
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-user-security"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-tab-target="panel-user-security"
+                >
+                  Access &amp; security
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-user-settings"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-tab-target="panel-user-settings"
+                  hidden
+                >
+                  Settings
+                </button>
+              </div>
+              <div
+                role="tabpanel"
+                id="panel-user-sessions"
+                aria-labelledby="tab-user-sessions"
+                class="tab-panel"
+              >
+                <div class="tab-panel-inner">
+                  <div class="section-heading">
+                    <h3>Active sessions</h3>
+                    <button
+                      id="user-revoke"
+                      class="button secondary"
+                      type="button"
+                    >
+                      Revoke all
+                    </button>
+                  </div>
+                  <ul class="record-list" id="user-sessions"></ul>
+                </div>
+              </div>
+              <div
+                role="tabpanel"
+                id="panel-user-security"
+                aria-labelledby="tab-user-security"
+                class="tab-panel"
+                hidden
+              >
+                <div class="tab-panel-inner">
+                  <form id="user-role" class="management-form">
+                    <label
+                      >Role
+                      <select name="role">
+                        <option value="user">User</option>
+                        <option value="admin">Administrator</option>
+                      </select></label
+                    >
+                    <button class="button secondary">Save role</button>
+                  </form>
+                  <form id="user-password" class="management-form">
+                    <label
+                      >Replacement password
+                      <input
+                        name="password"
+                        type="password"
+                        autocomplete="new-password"
+                        minlength="6"
+                        maxlength="4096"
+                        required
+                    /></label>
+                    <button class="button secondary">
+                      Reset password and revoke sessions
+                    </button>
+                  </form>
+                  <form id="account-password" class="management-form" hidden>
+                    <label
+                      >Current password
+                      <input
+                        name="currentPassword"
+                        type="password"
+                        autocomplete="current-password"
+                        required
+                        maxlength="4096"
+                    /></label>
+                    <label
+                      >New password
+                      <input
+                        name="password"
+                        type="password"
+                        autocomplete="new-password"
+                        required
+                        minlength="6"
+                        maxlength="4096"
+                    /></label>
+                    <button class="button primary">Change password</button>
+                  </form>
+                  <div class="danger-zone" id="user-danger-zone">
+                    <p class="muted">
+                      Permanently removes this account, its sessions, settings,
+                      and playlists.
+                    </p>
+                    <button
+                      id="user-remove"
+                      class="button danger-quiet"
+                      type="button"
+                    >
+                      Remove account
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div
+                role="tabpanel"
+                id="panel-user-settings"
+                aria-labelledby="tab-user-settings"
+                class="tab-panel"
+                hidden
+              >
+                <div class="tab-panel-inner">
+                  <form id="setting-form" class="management-form">
+                    <label
+                      >Setting key <input name="key" maxlength="120" required
+                    /></label>
+                    <label
+                      >Value <input name="value" maxlength="16000" required
+                    /></label>
+                    <button class="button primary">Save setting</button>
+                  </form>
+                  <ul class="record-list" id="setting-list"></ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" data-page="system">
+          <div class="section-heading">
+            <h2>Runtime and limits</h2>
+            <a class="button secondary" href="/openapi">API reference</a>
+          </div>
+          <dl id="system-details" class="definition-list"></dl>
+          <p id="system-feedback" class="feedback" role="status"></p>
+        </section>
+
+        <div id="preview" class="preview" hidden>
+          <div
+            class="thumb preview-thumb"
+            id="preview-cover"
+            aria-hidden="true"
+          ></div>
+          <div class="preview-meta">
+            <span class="preview-eyebrow">Now playing</span>
+            <strong id="preview-title"></strong>
+            <span id="preview-artist" class="muted"></span>
+          </div>
+          <audio id="player" controls preload="none"></audio>
+          <button class="button quiet" id="close-preview" type="button">
+            Close
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <dialog class="nav-drawer" id="nav-drawer" aria-label="Navigation menu">
+      <div class="nav-drawer-scroller">
+        <nav class="nav-drawer-sheet" aria-label="Mobile navigation">
+          <div class="nav-drawer-header">
+            <span class="brand">AudioStream</span>
+            <button
+              id="drawer-close"
+              class="button quiet icon-close"
+              type="button"
+              aria-label="Close menu"
+              autofocus
+            >
+              ×
+            </button>
+          </div>
+          <div class="nav-drawer-links">
+            <a href="/admin" data-nav="overview">Overview</a>
+            <a href="/admin/library" data-nav="library">Library</a>
+            <a href="/admin/imports" data-nav="imports">Imports</a>
+            <a href="/admin/playlists" data-nav="playlists">Playlists</a>
+            <a href="/admin/users" data-nav="users">Users</a>
+            <a href="/admin/system" data-nav="system">System</a>
+          </div>
+        </nav>
+      </div>
+    </dialog>
+
+    <dialog
+      id="playlist-create-dialog"
+      closedby="any"
+      aria-labelledby="playlist-create-title"
+    >
+      <form id="playlist-create" class="stack">
+        <div class="dialog-header">
+          <h2 id="playlist-create-title">New playlist</h2>
+          <button
+            class="button quiet icon-close"
+            type="button"
+            data-close
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <label>Name <input name="name" maxlength="120" required /></label>
+        <label
+          >Owner
+          <select name="owner">
+            <option value="">My account</option>
+          </select></label
+        >
+        <label
+          >Cover image <input name="coverImage" type="file" accept="image/*"
+        /></label>
+        <div class="cover-preview" id="playlist-create-preview" hidden>
+          <img alt="Selected cover preview" />
+          <span class="muted">Selected cover preview</span>
+        </div>
+        <p class="feedback" id="playlist-create-feedback" role="status"></p>
+        <div class="dialog-actions">
+          <button class="button quiet" type="button" data-close>Cancel</button>
+          <button class="button primary">Create playlist</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog
+      id="user-create-dialog"
+      closedby="any"
+      aria-labelledby="user-create-title"
+    >
+      <form id="user-create" class="stack">
+        <div class="dialog-header">
+          <h2 id="user-create-title">New account</h2>
+          <button
+            class="button quiet icon-close"
+            type="button"
+            data-close
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <label
+          >Username
+          <input name="username" minlength="3" maxlength="50" required
+        /></label>
+        <label
+          >Initial password
+          <input
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            minlength="6"
+            maxlength="4096"
+            required
+        /></label>
+        <label
+          >Role
+          <select name="role">
+            <option value="user">User</option>
+            <option value="admin">Administrator</option>
+          </select></label
+        >
+        <p class="feedback" id="user-create-feedback" role="status"></p>
+        <div class="dialog-actions">
+          <button class="button quiet" type="button" data-close>Cancel</button>
+          <button class="button primary">Create account</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="edit-dialog" closedby="any" aria-labelledby="edit-title">
+      <form id="edit-form" class="stack">
+        <div class="dialog-header">
+          <h2 id="edit-title">Edit track</h2>
+          <button
+            class="button quiet icon-close"
+            type="button"
+            data-close
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <label>Title <input name="title" maxlength="240" /></label>
+        <div class="field-row">
+          <label>Artist <input name="artist" maxlength="240" /></label>
+          <label>Album <input name="album" maxlength="240" /></label>
+        </div>
+        <label>Album artist <input name="albumArtist" maxlength="240" /></label>
+        <div class="field-row">
+          <label
+            >Genres, separated by commas <input name="genre" maxlength="240"
+          /></label>
+          <label
+            >Year <input type="number" name="year" min="1" max="9999"
+          /></label>
+        </div>
+        <p class="feedback" id="edit-feedback" role="status"></p>
+        <div class="dialog-actions">
+          <button class="button quiet" type="button" data-close>Cancel</button
+          ><button class="button primary">Save changes</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="track-tools" closedby="any" aria-labelledby="track-tools-title">
+      <div class="stack">
+        <div class="dialog-header">
+          <h2 id="track-tools-title"></h2>
+          <button
+            class="button quiet icon-close"
+            type="button"
+            data-close
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <div class="track-tools-hero">
+          <div
+            class="thumb hero-thumb"
+            id="track-tools-cover"
+            aria-hidden="true"
+          ></div>
+          <dl id="track-details" class="definition-list"></dl>
+        </div>
+        <div class="toolbar">
+          <a class="button secondary" id="track-download" download
+            >Download audio</a
+          >
+          <button class="button secondary" type="button" id="track-lyrics">
+            Find lyrics
+          </button>
+          <button class="button secondary" type="button" id="track-extract">
+            Read file tags and cover
+          </button>
+          <button class="button secondary" type="button" id="track-index">
+            Index for Song Radio
+          </button>
+        </div>
+        <p class="feedback" id="track-tools-feedback" role="status"></p>
+        <pre id="track-lyrics-text" class="lyrics" hidden></pre>
+        <details class="disclosure">
+          <summary>User library access</summary>
+          <ul id="track-access-list" class="record-list"></ul>
+          <form id="track-access-form" class="management-form">
+            <label
+              >Add to user library
+              <select name="userId" required></select
+            ></label>
+            <button class="button secondary">Add to library</button>
+          </form>
+        </details>
+        <form method="dialog" class="dialog-actions">
+          <button class="button quiet">Close</button>
+        </form>
+      </div>
+    </dialog>
+    <dialog id="remove-dialog" closedby="any" aria-labelledby="remove-title">
+      <form id="remove-form" class="stack">
+        <h2 id="remove-title">Remove track?</h2>
+        <p id="remove-description"></p>
+        <p class="feedback" id="remove-feedback" role="status"></p>
+        <div class="dialog-actions">
+          <button class="button quiet" type="button" data-close autofocus>
+            Cancel</button
+          ><button class="button danger">Remove track</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="confirm-dialog" closedby="any" aria-labelledby="confirm-title">
+      <form method="dialog" class="stack">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-copy" class="muted"></p>
+        <div class="dialog-actions">
+          <button class="button quiet" value="cancel" autofocus>Cancel</button>
+          <button class="button danger" value="confirm">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

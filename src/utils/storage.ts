@@ -7,8 +7,8 @@ import {
   CreateBucketCommand,
   HeadBucketCommand,
 } from "@aws-sdk/client-s3";
-import { existsSync, createReadStream } from "node:fs";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { constants, existsSync, createReadStream } from "node:fs";
+import { access, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, resolve, sep } from "node:path";
 import { Readable } from "stream";
 import { UPLOADS_DIR } from "./helpers";
@@ -64,6 +64,23 @@ const s3Client = S3_ENABLED
   : null;
 
 export abstract class Storage {
+  static async checkHealth(signal: AbortSignal) {
+    const mode = this.s3Available ? "s3" : "local";
+    try {
+      if (mode === "local") {
+        await access(this.getLocalStorageDir(), constants.R_OK | constants.W_OK);
+      } else {
+        await this.getS3Client().send(
+          new HeadBucketCommand({ Bucket: S3_BUCKET }),
+          { abortSignal: signal },
+        );
+      }
+      return { mode, ok: true, fallback: mode === "local" && S3_ENABLED };
+    } catch {
+      return { mode, ok: false, fallback: mode === "local" && S3_ENABLED };
+    }
+  }
+
   private static localStorageEnabled = true;
   private static s3Available = false;
   private static hasLoggedS3Unavailable = false;
