@@ -1,6 +1,6 @@
 services:
   server:
-    image: ghcr.io/pxr05/audiostream:latest
+    image: ${AUDIOSTREAM_IMAGE:-ghcr.io/pxr05/audiostream:latest}
     depends_on:
       - db
       - ytdlp
@@ -43,7 +43,13 @@ services:
       - ./temp:/usr/src/app/temp:rw
       - ./models:/usr/src/app/models:ro
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:${PORT:-3000}/health"]
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r = await fetch('http://127.0.0.1:' + process.env.PORT + '/health'); if (!r.ok) process.exit(1);",
+        ]
       interval: 30s
       timeout: 10s
       retries: 3

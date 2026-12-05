@@ -2,6 +2,11 @@ node_modules/
 .env
 .env.local
 .env.production
+/.env.tmp.*
+/.audiostream-secrets/
+/compose.override.yaml
+/cookies.txt
+/database/
 
 *.db
 *.db-shm

@@ -1,6 +1,10 @@
 node_modules/
 .git/
 .env
+.env.tmp.*
+.audiostream-secrets/
+cookies.txt
+database/
 uploads/
 models/
 *.db
