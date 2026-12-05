@@ -39,6 +39,7 @@ services:
       YOUTUBE_CLIENT: ${YOUTUBE_CLIENT:-}
     volumes:
       - ./ytdlp-server.ts:/app/server.ts:ro
+      - ./cookies.txt:/app/cookies.txt:ro
     healthcheck:
       test:
         [

@@ -1,16 +1,17 @@
 import { existsSync, unlinkSync } from "fs";
 import { mkdir } from "fs/promises";
 import { join } from "path";
-import type { AudioFile, NewAudioFile } from "../db/schema";
+import type { AudioFile } from "../db/schema";
 import { AudioRepository } from "../db/repositories";
+import {
+  buildSafeMetadataPatch,
+} from "../modules/audio/pipeline/enrich";
 import { processAndStoreCoverArt } from "../utils/coverArt";
 import { TEMP_DIR } from "../utils/helpers";
 import { logger } from "../utils/logger";
 import {
   extractAndStoreCoverArt,
   extractAudioMetadata,
-  resolveArtistList,
-  serializeExtraMetadata,
 } from "../utils/metadata";
 import { Storage } from "../utils/storage";
 
@@ -66,18 +67,6 @@ function parseCliArgs(argv: string[]): MetadataBackfillOptions {
   }
 
   return opts;
-}
-
-function normalizeYoutubeArtistCommas(
-  value: string | null | undefined,
-): string | null {
-  if (!value) return null;
-  const normalized = value
-    .replace(/,\s*/g, "; ")
-    .replace(/\s*;\s*/g, "; ")
-    .replace(/^(?:;\s*)+|(?:;\s*)+$/g, "")
-    .trim();
-  return normalized.length > 0 ? normalized : null;
 }
 
 function isLegacyCoverKey(imageFile: string | null): boolean {
@@ -143,87 +132,6 @@ async function snapshotCandidateFiles(
 
   const filtered = allFiles.filter((file) => needsBackfill(file, opts));
   return opts.limit ? filtered.slice(0, opts.limit) : filtered;
-}
-
-function buildSafePatch(
-  existing: AudioFile,
-  extracted: NonNullable<Awaited<ReturnType<typeof extractAudioMetadata>>>,
-): Partial<NewAudioFile> {
-  const patch = AudioRepository.toMetadataPatch(
-    extracted.metadata,
-    serializeExtraMetadata(extracted.extra),
-  );
-
-  patch.title = patch.title ?? existing.title;
-  patch.artist = patch.artist ?? existing.artist;
-  patch.albumArtist = patch.albumArtist ?? existing.albumArtist;
-  patch.album = patch.album ?? existing.album;
-  patch.year = patch.year ?? existing.year;
-  patch.genre = patch.genre ?? existing.genre;
-  patch.duration = patch.duration ?? existing.duration;
-  patch.bitrate = patch.bitrate ?? existing.bitrate;
-  patch.sampleRate = patch.sampleRate ?? existing.sampleRate;
-  patch.channels = patch.channels ?? existing.channels;
-  patch.format = patch.format ?? existing.format;
-
-  if ((!patch.bitDepth || patch.bitDepth === 0) && existing.bitDepth > 0) {
-    patch.bitDepth = existing.bitDepth;
-  }
-  if (extracted.metadata.isrc && !existing.isrc) {
-    patch.isrc = extracted.metadata.isrc;
-  }
-
-  if (existing.extra || patch.extra) {
-    const mergedExtra = {
-      ...(existing.extra ?? {}),
-      ...(patch.extra ?? {}),
-    };
-    patch.extra = Object.keys(mergedExtra).length > 0 ? mergedExtra : null;
-  }
-
-  if (existing.youtubeId) {
-    let normalizedArtist = normalizeYoutubeArtistCommas(patch.artist);
-    const normalizedAlbumArtist = normalizeYoutubeArtistCommas(
-      patch.albumArtist,
-    );
-
-    if (
-      normalizedAlbumArtist &&
-      normalizedAlbumArtist.includes(";") &&
-      (!normalizedArtist ||
-        (!normalizedArtist.includes(";") &&
-          normalizedAlbumArtist
-            .toLowerCase()
-            .startsWith(`${normalizedArtist.toLowerCase()};`)))
-    ) {
-      normalizedArtist = normalizedAlbumArtist;
-    }
-
-    patch.artist = normalizedArtist;
-    patch.albumArtist = normalizedAlbumArtist ?? normalizedArtist;
-
-    const rawYoutubeArtists = [
-      ...(patch.artists ?? []),
-      ...(normalizedArtist ? [normalizedArtist] : []),
-      ...(normalizedAlbumArtist ? [normalizedAlbumArtist] : []),
-    ];
-    const normalizedArtists = [
-      ...new Set(
-        rawYoutubeArtists.flatMap((entry) => {
-          const normalized = normalizeYoutubeArtistCommas(entry);
-          return normalized ? resolveArtistList([], normalized) : [];
-        }),
-      ),
-    ];
-    patch.artists = normalizedArtists.length > 0 ? normalizedArtists : null;
-  } else if ((!patch.artists || patch.artists.length === 0) && patch.artist) {
-    const derived = resolveArtistList([], patch.artist);
-    if (derived.length > 0) {
-      patch.artists = derived;
-    }
-  }
-
-  return patch;
 }
 
 async function resolveBackfillCover(
@@ -337,7 +245,7 @@ export async function runMetadataBackfill(
         return;
       }
 
-      const patch = buildSafePatch(file, extracted);
+      const patch = buildSafeMetadataPatch(file, extracted);
 
       if (
         file.youtubeId &&

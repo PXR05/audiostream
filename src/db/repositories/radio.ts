@@ -86,6 +86,12 @@ export abstract class RadioRepository {
       });
   }
 
+  static async deleteByModel(modelName: string): Promise<void> {
+    await db
+      .delete(audioEmbeddings)
+      .where(eq(audioEmbeddings.modelName, modelName));
+  }
+
   static async findByAudioId(
     audioId: string,
     dim?: number,

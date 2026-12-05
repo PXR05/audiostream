@@ -10,6 +10,18 @@ import { ProviderRegistry } from "../audio/providers";
 import { PlaylistService } from "../playlist/service";
 import { RadioService } from "../radio/service";
 import { UserService } from "../user/service";
+import {
+  getActiveRadioModel,
+  getRadioTuning,
+  resetExtractorCache,
+} from "../../utils/radio";
+import {
+  getServerSettings,
+  loadServerSettings,
+  saveServerSettings,
+} from "../../utils/settings";
+import { clearTidalProxyCache } from "../../utils/tidalProxies";
+import { jobStore, restartPostProcessing } from "../audio/pipeline/jobs";
 import { getAdminHealth } from "./health";
 import {
   cancelImport,
@@ -164,6 +176,94 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
           return status(403, { error: "Open the dashboard to make changes." });
         }
       })
+      .get("/setup", async () => ({
+        needsSetup: !(await AuthService.hasAdminUser()),
+      }))
+      .post(
+        "/setup",
+        async ({ body, cookie, request }) => {
+          try {
+            const result = await AuthService.completeInitialSetup({
+              username: body.username,
+              password: body.password,
+              userAgent: request.headers.get("user-agent") ?? undefined,
+            });
+            const settingsPatch: Record<string, unknown> = {};
+            const optionalKeys = [
+              "corsOrigin",
+              "ytdlpServiceUrl",
+              "maxFileSizeMb",
+              "maxImageSizeMb",
+              "radioModel",
+              "radioSliceSeconds",
+              "radioAutoIndex",
+              "tidalProxyListUrl",
+              "youtubeApiKey",
+              "betterLyricsApiKey",
+              "lrcRedContactEmail",
+            ] as const;
+            for (const key of optionalKeys) {
+              const val = body[key];
+              if (val === undefined) continue;
+              if (typeof val === "string" && val.trim() === "") continue;
+              settingsPatch[key] = val;
+            }
+            if (Object.keys(settingsPatch).length > 0) {
+              await saveServerSettings(settingsPatch);
+              resetExtractorCache();
+              clearTidalProxyCache();
+              restartPostProcessing();
+            }
+            cookie[sessionCookie].set(
+              adminCookie(request, result.sessionId, SESSION_COOKIE_MAX_AGE),
+            );
+            return { username: result.user.username, id: result.user.id };
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              error.message === "Setup already completed"
+            ) {
+              return status(409, { error: "Initial setup is already completed." });
+            }
+            if (
+              error instanceof Error &&
+              /^(Username|Password) /.test(error.message)
+            ) {
+              return status(400, { error: error.message });
+            }
+            throw error;
+          }
+        },
+        {
+          body: t.Object({
+            username: t.String({ minLength: 3, maxLength: 50 }),
+            password,
+            corsOrigin: t.Optional(t.String({ maxLength: 2048 })),
+            ytdlpServiceUrl: t.Optional(t.String({ maxLength: 512 })),
+            maxFileSizeMb: t.Optional(
+              t.Integer({ minimum: 1, maximum: 2048 }),
+            ),
+            maxImageSizeMb: t.Optional(
+              t.Integer({ minimum: 1, maximum: 100 }),
+            ),
+            radioModel: t.Optional(
+              t.Union([
+                t.Literal("effnet"),
+                t.Literal("musicnn"),
+                t.Literal("clap"),
+              ]),
+            ),
+            radioSliceSeconds: t.Optional(
+              t.Integer({ minimum: 5, maximum: 600 }),
+            ),
+            radioAutoIndex: t.Optional(t.Boolean()),
+            tidalProxyListUrl: t.Optional(t.String({ maxLength: 2048 })),
+            youtubeApiKey: t.Optional(t.String({ maxLength: 512 })),
+            betterLyricsApiKey: t.Optional(t.String({ maxLength: 512 })),
+            lrcRedContactEmail: t.Optional(t.String({ maxLength: 320 })),
+          }),
+        },
+      )
       .post(
         "/login",
         async ({ body, cookie, request }) => {
@@ -218,13 +318,95 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
       })
       .get("/health", getAdminHealth)
       .get("/overview", getOverview)
-      .get("/system", () => ({
-        uptime: Math.floor(process.uptime()),
-        runtime: `Bun ${Bun.version}`,
-        environment: process.env.NODE_ENV || "development",
-        multiworker: process.env.MULTIWORKER === "true",
-        uploadLimitMb: MAX_FILE_SIZE / 1048576,
-        imageLimitMb: MAX_IMAGE_SIZE / 1048576,
+      .get("/system", () => {
+        const settings = getServerSettings();
+        return {
+          uptime: Math.floor(process.uptime()),
+          runtime: `Bun ${Bun.version}`,
+          environment: process.env.NODE_ENV || "development",
+          multiworker: process.env.MULTIWORKER === "true",
+          uploadLimitMb: settings.maxFileSizeMb,
+          imageLimitMb: settings.maxImageSizeMb,
+        };
+      })
+      .get("/settings", async () => ({
+        settings: await loadServerSettings(),
+      }))
+      .put(
+        "/settings",
+        async ({ body }) => {
+          const settings = await saveServerSettings(body);
+          resetExtractorCache();
+          clearTidalProxyCache();
+          restartPostProcessing();
+          return { settings };
+        },
+        {
+          body: t.Object({
+            radioModel: t.Optional(
+              t.Union([
+                t.Literal("effnet"),
+                t.Literal("musicnn"),
+                t.Literal("clap"),
+              ]),
+            ),
+            radioAutoIndex: t.Optional(t.Boolean()),
+            radioSliceSeconds: t.Optional(
+              t.Integer({ minimum: 5, maximum: 600 }),
+            ),
+            radioMmrLambda: t.Optional(t.Number({ minimum: 0, maximum: 1 })),
+            radioTemperature: t.Optional(
+              t.Number({ minimum: 0.01, maximum: 2 }),
+            ),
+            radioTopK: t.Optional(t.Integer({ minimum: 1, maximum: 200 })),
+            radioArtistCooldown: t.Optional(
+              t.Integer({ minimum: 0, maximum: 50 }),
+            ),
+            radioAlbumCooldown: t.Optional(
+              t.Integer({ minimum: 0, maximum: 50 }),
+            ),
+            radioSweepIntervalMs: t.Optional(
+              t.Integer({ minimum: 1000, maximum: 300_000 }),
+            ),
+            radioMaxCandidates: t.Optional(
+              t.Integer({ minimum: 100, maximum: 100_000 }),
+            ),
+            corsOrigin: t.Optional(t.String({ maxLength: 2048 })),
+            maxFileSizeMb: t.Optional(
+              t.Integer({ minimum: 1, maximum: 2048 }),
+            ),
+            maxImageSizeMb: t.Optional(
+              t.Integer({ minimum: 1, maximum: 100 }),
+            ),
+            ytdlpServiceUrl: t.Optional(t.String({ maxLength: 512 })),
+            tidalProxyListUrl: t.Optional(t.String({ maxLength: 2048 })),
+            youtubeApiKey: t.Optional(t.String({ maxLength: 512 })),
+            betterLyricsApiKey: t.Optional(t.String({ maxLength: 512 })),
+            lrcRedContactEmail: t.Optional(t.String({ maxLength: 320 })),
+          }),
+        },
+      )
+      .get("/radio", async () => {
+        await loadServerSettings();
+        const [radioStatus, jobs] = await Promise.all([
+          RadioService.getStatus(),
+          jobStore.getCounts("radio_index"),
+        ]);
+        return {
+          ...radioStatus,
+          autoIndex: getRadioTuning().autoIndex,
+          sliceSeconds: getRadioTuning().sliceSeconds,
+          analysisVersion: getActiveRadioModel().analysisVersion,
+          jobs,
+        };
+      })
+      .post("/radio/reindex", async () => ({
+        success: true,
+        ...(await RadioService.reindexAll()),
+      }))
+      .post("/radio/retry-failed", async () => ({
+        success: true,
+        ...(await RadioService.retryFailedIndex()),
       }))
       .get("/imports", ({ query }) => listImports(query.page), {
         query: pageQuery,
@@ -275,11 +457,32 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
       .post(
         "/imports/file",
         async ({ body, admin }) => {
+          const targetUserId = body.ownerId?.trim() || admin.userId;
+          if (targetUserId !== admin.userId) {
+            await requireUser(targetUserId);
+          }
+          const playlistId = body.playlistId?.trim() || undefined;
+          const playlistIndex =
+            body.playlistIndex !== undefined
+              ? Number(body.playlistIndex)
+              : undefined;
           const entry = await createImport("file", body.file.name, null);
-          backgroundImport(entry, admin.userId, body.file);
+          backgroundImport(entry, targetUserId, body.file, {
+            playlistId,
+            playlistIndex: Number.isFinite(playlistIndex)
+              ? playlistIndex
+              : undefined,
+          });
           return status(202, entry);
         },
-        { body: t.Object({ file: t.File() }) },
+        {
+          body: t.Object({
+            file: t.File(),
+            ownerId: t.Optional(t.String({ maxLength: 100 })),
+            playlistId: t.Optional(t.String({ maxLength: 100 })),
+            playlistIndex: t.Optional(t.Numeric()),
+          }),
+        },
       )
       .post(
         "/imports/:id/retry",
@@ -428,7 +631,9 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
       .post(
         "/tracks/:id/index",
         async ({ params }) => {
-          const vector = await RadioService.indexOneTrack(params.id);
+          const vector = await RadioService.indexOneTrack(params.id, undefined, {
+            force: true,
+          });
           return vector
             ? { success: true }
             : status(422, {

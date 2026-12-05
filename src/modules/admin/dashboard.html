@@ -41,6 +41,276 @@
 
     <main class="shell" id="main">
       <section
+        class="sign-in setup-screen"
+        id="setup-screen"
+        hidden
+        aria-labelledby="setup-title"
+      >
+        <h1 id="setup-title">Welcome to AudioStream</h1>
+        <p class="muted">
+          Create your administrator account, then optionally configure extra
+          features or skip straight to the dashboard.
+        </p>
+        <div class="setup-steps-bar">
+          <span id="setup-step-label" class="muted" aria-live="polite"
+            >Step 1 of 4 · Admin account</span
+          >
+          <progress
+            id="setup-progress"
+            max="4"
+            value="1"
+            aria-label="Setup progress"
+          ></progress>
+        </div>
+
+        <form id="setup-form" class="stack">
+          <div class="stack" data-setup-step="1">
+            <h2 tabindex="-1">Admin account</h2>
+            <div class="field">
+              <label for="setup-username">Admin username</label>
+              <input
+                id="setup-username"
+                name="username"
+                autocomplete="username"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                minlength="3"
+                maxlength="50"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="setup-password">Password</label>
+              <input
+                id="setup-password"
+                name="password"
+                type="password"
+                autocomplete="new-password"
+                minlength="6"
+                maxlength="4096"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="setup-confirm">Confirm password</label>
+              <input
+                id="setup-confirm"
+                name="confirmPassword"
+                type="password"
+                autocomplete="new-password"
+                minlength="6"
+                maxlength="4096"
+                required
+              />
+            </div>
+            <div class="setup-actions">
+              <button
+                type="button"
+                class="button quiet"
+                data-setup-finish-skip
+              >
+                Skip optional &amp; finish
+              </button>
+              <button type="button" class="button primary" data-setup-next>
+                Continue
+              </button>
+            </div>
+          </div>
+
+          <div class="stack" data-setup-step="2" hidden>
+            <h2 tabindex="-1">Connection &amp; limits (optional)</h2>
+            <div class="field">
+              <label for="setup-cors">Allowed CORS origins</label>
+              <input
+                id="setup-cors"
+                name="corsOrigin"
+                type="text"
+                maxlength="2048"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="* (any origin) or https://app.example.com"
+              />
+            </div>
+            <div class="field">
+              <label for="setup-ytdlp">yt-dlp bridge URL</label>
+              <input
+                id="setup-ytdlp"
+                name="ytdlpServiceUrl"
+                type="url"
+                maxlength="512"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="http://localhost:8080"
+              />
+            </div>
+            <div class="settings-grid">
+              <div class="field">
+                <label for="setup-max-file">Audio upload limit (MB)</label>
+                <input
+                  id="setup-max-file"
+                  name="maxFileSizeMb"
+                  type="number"
+                  min="1"
+                  max="2048"
+                  step="1"
+                  placeholder="100"
+                />
+              </div>
+              <div class="field">
+                <label for="setup-max-image">Cover upload limit (MB)</label>
+                <input
+                  id="setup-max-image"
+                  name="maxImageSizeMb"
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  placeholder="10"
+                />
+              </div>
+            </div>
+            <div class="setup-actions">
+              <button type="button" class="button quiet" data-setup-prev>
+                Back
+              </button>
+              <div class="toolbar">
+                <button type="button" class="button secondary" data-setup-skip>
+                  Skip
+                </button>
+                <button type="button" class="button primary" data-setup-next>
+                  Continue
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack" data-setup-step="3" hidden>
+            <h2 tabindex="-1">Song Radio &amp; genre analysis (optional)</h2>
+            <div class="settings-grid">
+              <div class="field">
+                <label for="setup-radio-model">Model</label>
+                <select id="setup-radio-model" name="radioModel">
+                  <option value="effnet">Discogs-EffNet (effnet)</option>
+                  <option value="musicnn">MusiCNN (musicnn)</option>
+                  <option value="clap">LAION-CLAP (clap)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="setup-radio-slice">Slice length (seconds)</label>
+                <input
+                  id="setup-radio-slice"
+                  name="radioSliceSeconds"
+                  type="number"
+                  min="5"
+                  max="600"
+                  step="1"
+                  placeholder="30"
+                />
+              </div>
+            </div>
+            <label class="checkbox-field" for="setup-radio-auto">
+              <input
+                id="setup-radio-auto"
+                name="radioAutoIndex"
+                type="checkbox"
+                checked
+              />
+              <span>Enable Song Radio auto-indexing</span>
+            </label>
+            <div class="setup-actions">
+              <button type="button" class="button quiet" data-setup-prev>
+                Back
+              </button>
+              <div class="toolbar">
+                <button type="button" class="button secondary" data-setup-skip>
+                  Skip
+                </button>
+                <button type="button" class="button primary" data-setup-next>
+                  Continue
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack" data-setup-step="4" hidden>
+            <h2 tabindex="-1">Providers &amp; lyrics (optional)</h2>
+            <div class="field">
+              <label for="setup-tidal-proxies">TIDAL proxy list URL</label>
+              <input
+                id="setup-tidal-proxies"
+                name="tidalProxyListUrl"
+                type="url"
+                maxlength="2048"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="https://example.com/tidal-proxies.txt"
+              />
+            </div>
+            <div class="field">
+              <label for="setup-yt-key">YouTube API key</label>
+              <input
+                id="setup-yt-key"
+                name="youtubeApiKey"
+                type="text"
+                maxlength="512"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+              />
+            </div>
+            <div class="field">
+              <label for="setup-better-lyrics">Better Lyrics API key</label>
+              <input
+                id="setup-better-lyrics"
+                name="betterLyricsApiKey"
+                type="text"
+                maxlength="512"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+              />
+            </div>
+            <div class="field">
+              <label for="setup-lrc-red">LRC.Red contact email</label>
+              <input
+                id="setup-lrc-red"
+                name="lrcRedContactEmail"
+                type="email"
+                maxlength="320"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="you@example.com"
+              />
+            </div>
+            <div class="setup-actions">
+              <button type="button" class="button quiet" data-setup-prev>
+                Back
+              </button>
+              <div class="toolbar">
+                <button
+                  type="button"
+                  class="button secondary"
+                  data-setup-finish-skip
+                >
+                  Skip &amp; finish
+                </button>
+                <button type="submit" class="button primary">
+                  Complete setup
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p class="feedback" id="setup-feedback" role="status"></p>
+        </form>
+      </section>
+
+      <section
         class="sign-in"
         id="sign-in"
         hidden
@@ -202,7 +472,7 @@
             >
               <div class="tab-panel-inner">
                 <div class="dropzone" id="import-dropzone">
-                  <p class="dropzone-title">Drop audio files here</p>
+                  <p class="dropzone-title">Drop audio files or folders here</p>
                   <p class="muted dropzone-formats">
                     MP3 · FLAC · WAV · OPUS · M4A · AAC · OGG
                   </p>
@@ -214,6 +484,48 @@
                     Choose audio files
                   </button>
                 </div>
+                <form id="folder-import-form" class="folder-import stack">
+                  <h3>Import folders as playlists</h3>
+                  <div class="toolbar">
+                    <button
+                      class="button secondary"
+                      id="folder-choose-button"
+                      type="button"
+                    >
+                      Add folder
+                    </button>
+                    <button
+                      class="button quiet"
+                      id="folder-clear-button"
+                      type="button"
+                      hidden
+                    >
+                      Clear all
+                    </button>
+                    <span id="folder-selection-summary" class="muted"
+                      >No folders added</span
+                    >
+                  </div>
+                  <ul id="folder-list" class="record-list" hidden></ul>
+                  <div class="field">
+                    <label for="folder-playlist-owner">Playlist owner</label>
+                    <select id="folder-playlist-owner" name="owner">
+                      <option value="">My account</option>
+                    </select>
+                  </div>
+                  <div>
+                    <button type="submit" class="button primary">
+                      Import folders into playlists
+                    </button>
+                  </div>
+                  <input
+                    id="audio-folder"
+                    type="file"
+                    webkitdirectory
+                    multiple
+                    hidden
+                  />
+                </form>
               </div>
             </div>
             <div
@@ -673,13 +985,425 @@
           </div>
         </section>
 
-        <section class="section" data-page="system">
-          <div class="section-heading">
-            <h2>Runtime and limits</h2>
-            <a class="button secondary" href="/openapi">API reference</a>
+        <section class="section" data-page="system" aria-label="System management">
+          <div class="composer-panel">
+            <div
+              class="tablist"
+              role="tablist"
+              aria-label="System sections"
+              data-tabs="system"
+            >
+              <button
+                type="button"
+                role="tab"
+                id="tab-system-radio"
+                aria-selected="true"
+                data-tab-target="panel-system-radio"
+              >
+                Song Radio
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-system-settings"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-target="panel-system-settings"
+              >
+                Settings
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-system-runtime"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-target="panel-system-runtime"
+              >
+                Runtime
+              </button>
+            </div>
+
+            <div
+              role="tabpanel"
+              id="panel-system-radio"
+              aria-labelledby="tab-system-radio"
+              class="tab-panel"
+            >
+              <div class="tab-panel-inner stack">
+                <div class="section-heading">
+                  <h3>Song Radio index</h3>
+                  <div class="toolbar">
+                    <button
+                      class="button secondary"
+                      id="radio-refresh"
+                      type="button"
+                    >
+                      Refresh
+                    </button>
+                    <button
+                      class="button secondary"
+                      id="radio-retry-failed"
+                      type="button"
+                      hidden
+                    >
+                      Retry failed
+                    </button>
+                    <button
+                      class="button primary"
+                      id="radio-reindex"
+                      type="button"
+                    >
+                      Reindex all
+                    </button>
+                  </div>
+                </div>
+                <div class="progress-row">
+                  <progress
+                    id="radio-progress"
+                    max="100"
+                    value="0"
+                    aria-label="Song Radio indexing progress"
+                  ></progress>
+                  <span id="radio-progress-pct" class="muted progress-pct"
+                    >0%</span
+                  >
+                </div>
+                <dl id="radio-index-details" class="definition-list"></dl>
+                <p
+                  id="radio-index-feedback"
+                  class="feedback"
+                  role="status"
+                ></p>
+
+                <form
+                  id="radio-settings-form"
+                  class="stack"
+                  aria-label="Song Radio settings"
+                >
+                  <fieldset class="settings-fieldset">
+                    <legend>Analysis &amp; indexing</legend>
+                    <div class="settings-grid">
+                      <div class="field">
+                        <label for="setting-radio-model">Model</label>
+                        <select id="setting-radio-model" name="radioModel">
+                          <option value="effnet">Discogs-EffNet (effnet)</option>
+                          <option value="musicnn">MusiCNN (musicnn)</option>
+                          <option value="clap">LAION-CLAP (clap)</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="setting-radio-slice"
+                          >Slice length (seconds)</label
+                        >
+                        <input
+                          id="setting-radio-slice"
+                          name="radioSliceSeconds"
+                          type="number"
+                          min="5"
+                          max="600"
+                          step="1"
+                          required
+                        />
+                      </div>
+                    </div>
+                    <label class="checkbox-field" for="setting-radio-auto">
+                      <input
+                        id="setting-radio-auto"
+                        name="radioAutoIndex"
+                        type="checkbox"
+                      />
+                      <span>Enable background auto-indexing</span>
+                    </label>
+                  </fieldset>
+
+                  <details class="disclosure">
+                    <summary>Advanced radio tuning</summary>
+                    <div class="settings-grid">
+                      <div class="field">
+                        <label for="setting-radio-lambda"
+                          >MMR diversity (lambda)</label
+                        >
+                        <input
+                          id="setting-radio-lambda"
+                          name="radioMmrLambda"
+                          type="number"
+                          min="0"
+                          max="1"
+                          step="0.05"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-radio-temp"
+                          >Sampling temperature</label
+                        >
+                        <input
+                          id="setting-radio-temp"
+                          name="radioTemperature"
+                          type="number"
+                          min="0.01"
+                          max="2"
+                          step="0.01"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-radio-topk">Top-K pool</label>
+                        <input
+                          id="setting-radio-topk"
+                          name="radioTopK"
+                          type="number"
+                          min="1"
+                          max="200"
+                          step="1"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-radio-artist-cd"
+                          >Artist cooldown</label
+                        >
+                        <input
+                          id="setting-radio-artist-cd"
+                          name="radioArtistCooldown"
+                          type="number"
+                          min="0"
+                          max="50"
+                          step="1"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-radio-album-cd"
+                          >Album cooldown</label
+                        >
+                        <input
+                          id="setting-radio-album-cd"
+                          name="radioAlbumCooldown"
+                          type="number"
+                          min="0"
+                          max="50"
+                          step="1"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-radio-sweep"
+                          >Sweep interval (ms)</label
+                        >
+                        <input
+                          id="setting-radio-sweep"
+                          name="radioSweepIntervalMs"
+                          type="number"
+                          min="1000"
+                          max="300000"
+                          step="500"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-radio-max-cand"
+                          >Max candidates</label
+                        >
+                        <input
+                          id="setting-radio-max-cand"
+                          name="radioMaxCandidates"
+                          type="number"
+                          min="100"
+                          max="100000"
+                          step="100"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </details>
+
+                  <div>
+                    <button type="submit" class="button primary">
+                      Save Song Radio settings
+                    </button>
+                  </div>
+                  <p
+                    id="radio-settings-feedback"
+                    class="feedback"
+                    role="status"
+                  ></p>
+                </form>
+              </div>
+            </div>
+
+            <div
+              role="tabpanel"
+              id="panel-system-settings"
+              aria-labelledby="tab-system-settings"
+              class="tab-panel"
+              hidden
+            >
+              <div class="tab-panel-inner">
+                <form
+                  id="server-settings-form"
+                  class="stack"
+                  aria-label="Server settings"
+                >
+                  <fieldset class="settings-fieldset">
+                    <legend>General &amp; limits</legend>
+                    <div class="settings-grid">
+                      <div class="field">
+                        <label for="setting-cors-origin"
+                          >Allowed CORS origins</label
+                        >
+                        <input
+                          id="setting-cors-origin"
+                          name="corsOrigin"
+                          type="text"
+                          maxlength="2048"
+                          autocorrect="off"
+                          autocapitalize="none"
+                          spellcheck="false"
+                          placeholder="* or https://app.example.com"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-ytdlp-url"
+                          >yt-dlp bridge URL</label
+                        >
+                        <input
+                          id="setting-ytdlp-url"
+                          name="ytdlpServiceUrl"
+                          type="url"
+                          maxlength="512"
+                          autocorrect="off"
+                          autocapitalize="none"
+                          spellcheck="false"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-max-file-mb"
+                          >Audio upload limit (MB)</label
+                        >
+                        <input
+                          id="setting-max-file-mb"
+                          name="maxFileSizeMb"
+                          type="number"
+                          min="1"
+                          max="2048"
+                          step="1"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-max-image-mb"
+                          >Cover upload limit (MB)</label
+                        >
+                        <input
+                          id="setting-max-image-mb"
+                          name="maxImageSizeMb"
+                          type="number"
+                          min="1"
+                          max="100"
+                          step="1"
+                          required
+                        />
+                      </div>
+                    </div>
+                  </fieldset>
+
+                  <fieldset class="settings-fieldset">
+                    <legend>Providers &amp; lyrics</legend>
+                    <div class="settings-grid">
+                      <div class="field">
+                        <label for="setting-tidal-proxies"
+                          >TIDAL proxy list URL</label
+                        >
+                        <input
+                          id="setting-tidal-proxies"
+                          name="tidalProxyListUrl"
+                          type="url"
+                          maxlength="2048"
+                          autocorrect="off"
+                          autocapitalize="none"
+                          spellcheck="false"
+                          placeholder="https://example.com/tidal-proxies.txt"
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-yt-key">YouTube API key</label>
+                        <input
+                          id="setting-yt-key"
+                          name="youtubeApiKey"
+                          type="text"
+                          maxlength="512"
+                          autocorrect="off"
+                          autocapitalize="none"
+                          spellcheck="false"
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-better-lyrics"
+                          >Better Lyrics API key</label
+                        >
+                        <input
+                          id="setting-better-lyrics"
+                          name="betterLyricsApiKey"
+                          type="text"
+                          maxlength="512"
+                          autocorrect="off"
+                          autocapitalize="none"
+                          spellcheck="false"
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-lrc-red"
+                          >LRC.Red contact email</label
+                        >
+                        <input
+                          id="setting-lrc-red"
+                          name="lrcRedContactEmail"
+                          type="email"
+                          maxlength="320"
+                          autocorrect="off"
+                          autocapitalize="none"
+                          spellcheck="false"
+                          placeholder="you@example.com"
+                        />
+                      </div>
+                    </div>
+                  </fieldset>
+
+                  <div>
+                    <button type="submit" class="button primary">
+                      Save settings
+                    </button>
+                  </div>
+                  <p
+                    id="server-settings-feedback"
+                    class="feedback"
+                    role="status"
+                  ></p>
+                </form>
+              </div>
+            </div>
+
+            <div
+              role="tabpanel"
+              id="panel-system-runtime"
+              aria-labelledby="tab-system-runtime"
+              class="tab-panel"
+              hidden
+            >
+              <div class="tab-panel-inner stack">
+                <div class="section-heading">
+                  <h3>Runtime and limits</h3>
+                  <a class="button secondary" href="/openapi">API reference</a>
+                </div>
+                <dl id="system-details" class="definition-list"></dl>
+                <p id="system-feedback" class="feedback" role="status"></p>
+              </div>
+            </div>
           </div>
-          <dl id="system-details" class="definition-list"></dl>
-          <p id="system-feedback" class="feedback" role="status"></p>
         </section>
 
         <div id="preview" class="preview" hidden>
@@ -813,40 +1537,6 @@
       </form>
     </dialog>
 
-    <dialog id="edit-dialog" closedby="any" aria-labelledby="edit-title">
-      <form id="edit-form" class="stack">
-        <div class="dialog-header">
-          <h2 id="edit-title">Edit track</h2>
-          <button
-            class="button quiet icon-close"
-            type="button"
-            data-close
-            aria-label="Close"
-          >
-            ×
-          </button>
-        </div>
-        <label>Title <input name="title" maxlength="240" /></label>
-        <div class="field-row">
-          <label>Artist <input name="artist" maxlength="240" /></label>
-          <label>Album <input name="album" maxlength="240" /></label>
-        </div>
-        <label>Album artist <input name="albumArtist" maxlength="240" /></label>
-        <div class="field-row">
-          <label
-            >Genres, separated by commas <input name="genre" maxlength="240"
-          /></label>
-          <label
-            >Year <input type="number" name="year" min="1" max="9999"
-          /></label>
-        </div>
-        <p class="feedback" id="edit-feedback" role="status"></p>
-        <div class="dialog-actions">
-          <button class="button quiet" type="button" data-close>Cancel</button
-          ><button class="button primary">Save changes</button>
-        </div>
-      </form>
-    </dialog>
     <dialog id="track-tools" closedby="any" aria-labelledby="track-tools-title">
       <div class="stack">
         <div class="dialog-header">
@@ -860,41 +1550,132 @@
             ×
           </button>
         </div>
-        <div class="track-tools-hero">
-          <div
-            class="thumb hero-thumb"
-            id="track-tools-cover"
-            aria-hidden="true"
-          ></div>
-          <dl id="track-details" class="definition-list"></dl>
-        </div>
-        <div class="toolbar">
-          <a class="button secondary" id="track-download" download
-            >Download audio</a
+        <div
+          class="tablist"
+          role="tablist"
+          aria-label="Track sections"
+          data-tabs="track-tools"
+        >
+          <button
+            type="button"
+            role="tab"
+            id="tab-track-overview"
+            aria-selected="true"
+            data-tab-target="panel-track-overview"
           >
-          <button class="button secondary" type="button" id="track-lyrics">
-            Find lyrics
+            Overview
           </button>
-          <button class="button secondary" type="button" id="track-extract">
-            Read file tags and cover
+          <button
+            type="button"
+            role="tab"
+            id="tab-track-edit"
+            aria-selected="false"
+            tabindex="-1"
+            data-tab-target="panel-track-edit"
+          >
+            Edit
           </button>
-          <button class="button secondary" type="button" id="track-index">
-            Index for Song Radio
+          <button
+            type="button"
+            role="tab"
+            id="tab-track-access"
+            aria-selected="false"
+            tabindex="-1"
+            data-tab-target="panel-track-access"
+          >
+            Access
           </button>
         </div>
+
         <p class="feedback" id="track-tools-feedback" role="status"></p>
-        <pre id="track-lyrics-text" class="lyrics" hidden></pre>
-        <details class="disclosure">
-          <summary>User library access</summary>
-          <ul id="track-access-list" class="record-list"></ul>
-          <form id="track-access-form" class="management-form">
-            <label
-              >Add to user library
-              <select name="userId" required></select
-            ></label>
-            <button class="button secondary">Add to library</button>
-          </form>
-        </details>
+
+        <div
+          role="tabpanel"
+          id="panel-track-overview"
+          aria-labelledby="tab-track-overview"
+          class="tab-panel"
+        >
+          <div class="tab-panel-inner stack">
+            <div class="track-tools-hero">
+              <div
+                class="thumb hero-thumb"
+                id="track-tools-cover"
+                aria-hidden="true"
+              ></div>
+              <dl id="track-details" class="definition-list"></dl>
+            </div>
+            <div class="toolbar">
+              <a class="button secondary" id="track-download" download
+                >Download audio</a
+              >
+              <button class="button secondary" type="button" id="track-lyrics">
+                Find lyrics
+              </button>
+              <button class="button secondary" type="button" id="track-extract">
+                Read file tags and cover
+              </button>
+              <button class="button secondary" type="button" id="track-index">
+                Reindex Song Radio
+              </button>
+            </div>
+            <pre id="track-lyrics-text" class="lyrics" hidden></pre>
+          </div>
+        </div>
+
+        <div
+          role="tabpanel"
+          id="panel-track-edit"
+          aria-labelledby="tab-track-edit"
+          class="tab-panel"
+          hidden
+        >
+          <div class="tab-panel-inner">
+            <form id="track-edit-form" class="stack">
+              <label>Title <input name="title" maxlength="240" /></label>
+              <div class="field-row">
+                <label>Artist <input name="artist" maxlength="240" /></label>
+                <label>Album <input name="album" maxlength="240" /></label>
+              </div>
+              <label
+                >Album artist <input name="albumArtist" maxlength="240"
+              /></label>
+              <div class="field-row">
+                <label
+                  >Genres, separated by commas
+                  <input name="genre" maxlength="240"
+                /></label>
+                <label
+                  >Year <input type="number" name="year" min="1" max="9999"
+                /></label>
+              </div>
+              <div>
+                <button type="submit" class="button primary">
+                  Save changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div
+          role="tabpanel"
+          id="panel-track-access"
+          aria-labelledby="tab-track-access"
+          class="tab-panel"
+          hidden
+        >
+          <div class="tab-panel-inner stack">
+            <ul id="track-access-list" class="record-list"></ul>
+            <form id="track-access-form" class="management-form">
+              <label
+                >Add to user library
+                <select name="userId" required></select
+              ></label>
+              <button class="button secondary">Add to library</button>
+            </form>
+          </div>
+        </div>
+
         <form method="dialog" class="dialog-actions">
           <button class="button quiet">Close</button>
         </form>

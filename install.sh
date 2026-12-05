@@ -1,5 +1,4 @@
 #!/bin/sh
-# Parse the entire installer before running it, including when read from a pipe.
 {
 set -eu
 umask 077
@@ -73,7 +72,6 @@ ask() (
   trap 'exit 129' HUP
   stty -icanon -echo min 1 time 0 <&3 || fail 'Could not configure the terminal.'
 
-  # POSIX sh reads terminal input a byte at a time. Move or erase a full UTF-8 character.
   export LC_ALL=C
   utf8_continuation=$(printf '\200-\277')
   esc=$(printf '\033') backspace=$(printf '\010') erase=$(printf '\177')
@@ -120,7 +118,6 @@ ask() (
         [ -n "$left$right" ] || fail 'Input interrupted.'
         take_first_character "$right"; right=$rest ;;
       "$esc")
-        # A short timeout lets a standalone Escape leave the field unchanged.
         stty min 0 time 1 <&3 || fail 'Could not configure the terminal.'
         read_key
         sequence=
@@ -474,7 +471,6 @@ else
   chmod 0600 .env
 fi
 
-# Read deployment credentials and listener settings from the selected deployment.
 unset COMPOSE_PROJECT_NAME AUDIOSTREAM_IMAGE AUDIOSTREAM_BIND_ADDRESS PORT CORS_ORIGIN CORS_CREDENTIALS \
   ADMIN_USERNAME ADMIN_PASSWORD DATABASE_PASSWORD DATABASE_URL YTDLP_SERVICE_URL \
   RADIO_AUTO_INDEX RADIO_MODEL RADIO_MODEL_DIR MULTIWORKER MAX_FILE_SIZE_MB MAX_IMAGE_SIZE_MB \

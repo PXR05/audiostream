@@ -64,7 +64,6 @@ async function fetchDeezerTracks(
 
       const body = (await resp.json()) as DeezerSearchResponse;
       if (body.error?.code === 4 && attempt === 0) {
-        // Deezer quota limit exceeded — brief backoff and retry once
         await new Promise((r) => setTimeout(r, 1_500));
         continue;
       }

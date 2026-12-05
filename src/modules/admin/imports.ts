@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "../../db";
+import { PlaylistRepository } from "../../db/repositories";
 import { adminImports } from "../../db/schema";
 import { logger } from "../../utils/logger";
 import { parseTidalResourceUrl } from "../../utils/tidal";
@@ -141,7 +142,12 @@ export async function cancelImport(id: string) {
   return entry;
 }
 
-export async function runImport(entry: Import, userId: string, file?: File) {
+export async function runImport(
+  entry: Import,
+  userId: string,
+  file?: File,
+  options?: { playlistId?: string; playlistIndex?: number },
+) {
   const controller = new AbortController();
   let label = entry.label;
   let message = file ? "Reading audio and saving track…" : started;
@@ -204,7 +210,15 @@ export async function runImport(entry: Import, userId: string, file?: File) {
 
   try {
     if (file) {
-      const result = await AudioService.uploadFile(file, userId);
+      const result = await AudioService.uploadFile(file, userId, options);
+      if (options?.playlistId && result.imageFile) {
+        const playlist = await PlaylistRepository.findById(options.playlistId);
+        if (playlist && !playlist.coverImage) {
+          await PlaylistRepository.update(options.playlistId, {
+            coverImage: result.imageFile,
+          });
+        }
+      }
       message = result.message;
       state = "complete";
     } else {

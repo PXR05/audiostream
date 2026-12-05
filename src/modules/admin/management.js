@@ -150,6 +150,10 @@ async function loadOverview() {
 }
 
 async function loadSystem() {
+  await Promise.all([loadRuntimeDetails(), loadRadioIndex(), loadServerSettings()]);
+}
+
+async function loadRuntimeDetails() {
   const result = await action(null, "system-feedback", () => api("/system"));
   if (!result) return;
   const hours = Math.floor(result.uptime / 3600);
@@ -163,6 +167,144 @@ async function loadSystem() {
     ["Cover upload limit", `${result.imageLimitMb} MB`],
   ]);
 }
+
+async function loadRadioIndex() {
+  const result = await action(null, "radio-index-feedback", () => api("/radio"));
+  if (!result) return;
+  const pct =
+    result.totalCount > 0
+      ? Math.round((result.indexedCount / result.totalCount) * 100)
+      : 100;
+  const progressEl = $("radio-progress");
+  if (progressEl) progressEl.value = pct;
+  const pctEl = $("radio-progress-pct");
+  if (pctEl) pctEl.textContent = `${pct}%`;
+
+  const retryBtn = $("radio-retry-failed");
+  if (retryBtn) retryBtn.hidden = !(result.jobs && result.jobs.failed > 0);
+
+  definitions("radio-index-details", [
+    ["Model", `${result.model} (${result.dim}d)`],
+    ["Indexed", `${result.indexedCount} / ${result.totalCount}`],
+    ["Slice length", `${result.sliceSeconds}s`],
+    ["Analysis version", `v${result.analysisVersion}`],
+    ["Auto-index", result.autoIndex ? "Enabled" : "Paused"],
+    [
+      "Job queue",
+      `${result.jobs?.pending ?? 0} pending · ${result.jobs?.running ?? 0} running · ${result.jobs?.failed ?? 0} failed`,
+    ],
+  ]);
+}
+
+async function loadServerSettings() {
+  const result = await action(null, "server-settings-feedback", () =>
+    api("/settings"),
+  );
+  if (!result?.settings) return;
+  const s = result.settings;
+  for (const formId of ["radio-settings-form", "server-settings-form"]) {
+    const form = $(formId);
+    if (!form) continue;
+    for (const [key, value] of Object.entries(s)) {
+      const field = form.elements[key];
+      if (!field) continue;
+      if (field.type === "checkbox") field.checked = Boolean(value);
+      else field.value = value ?? "";
+    }
+  }
+}
+
+$("radio-refresh")?.addEventListener("click", (event) => {
+  void action(event.currentTarget, "radio-index-feedback", () =>
+    loadRadioIndex(),
+  );
+});
+
+$("radio-retry-failed")?.addEventListener("click", async (event) => {
+  const result = await action(
+    event.currentTarget,
+    "radio-index-feedback",
+    () => api("/radio/retry-failed", { method: "POST" }),
+  );
+  if (result) {
+    feedback(
+      "radio-index-feedback",
+      `Re-queued ${result.retried} failed ${result.retried === 1 ? "job" : "jobs"}.`,
+    );
+    await loadRadioIndex();
+  }
+});
+
+$("radio-reindex")?.addEventListener("click", async (event) => {
+  const control = event.currentTarget;
+  if (
+    !(await confirmAction(
+      "Reindex all Song Radio tracks?",
+      "This clears existing embeddings for the active model and re-analyzes every track in the background.",
+    ))
+  ) {
+    return;
+  }
+  const result = await action(
+    control,
+    "radio-index-feedback",
+    () => api("/radio/reindex", { method: "POST" }),
+    "Full Song Radio reindex queued.",
+  );
+  if (result) {
+    await Promise.all([loadRadioIndex(), loadHealth()]);
+  }
+});
+
+onForm("radio-settings-form", async (form, control) => {
+  const el = form.elements;
+  const payload = {
+    radioModel: el.radioModel.value,
+    radioAutoIndex: el.radioAutoIndex.checked,
+    radioSliceSeconds: Number(el.radioSliceSeconds.value),
+    radioMmrLambda: Number(el.radioMmrLambda.value),
+    radioTemperature: Number(el.radioTemperature.value),
+    radioTopK: Number(el.radioTopK.value),
+    radioArtistCooldown: Number(el.radioArtistCooldown.value),
+    radioAlbumCooldown: Number(el.radioAlbumCooldown.value),
+    radioSweepIntervalMs: Number(el.radioSweepIntervalMs.value),
+    radioMaxCandidates: Number(el.radioMaxCandidates.value),
+  };
+
+  const result = await action(
+    control,
+    "radio-settings-feedback",
+    () => api("/settings", { method: "PUT", body: payload }),
+    "Song Radio settings saved.",
+  );
+  if (result) {
+    await Promise.all([loadRadioIndex(), loadHealth()]);
+  }
+});
+
+onForm("server-settings-form", async (form, control) => {
+  const el = form.elements;
+  const payload = {
+    corsOrigin: el.corsOrigin.value.trim(),
+    ytdlpServiceUrl: el.ytdlpServiceUrl.value.trim(),
+    maxFileSizeMb: Number(el.maxFileSizeMb.value),
+    maxImageSizeMb: Number(el.maxImageSizeMb.value),
+    tidalProxyListUrl: el.tidalProxyListUrl.value.trim(),
+    youtubeApiKey: el.youtubeApiKey.value.trim(),
+    betterLyricsApiKey: el.betterLyricsApiKey.value.trim(),
+    lrcRedContactEmail: el.lrcRedContactEmail.value.trim(),
+  };
+
+  const result = await action(
+    control,
+    "server-settings-feedback",
+    () => api("/settings", { method: "PUT", body: payload }),
+    "Server settings saved.",
+  );
+  if (result) {
+    await Promise.all([loadRuntimeDetails(), loadHealth()]);
+  }
+});
 
 let toolTrack;
 
@@ -178,6 +320,7 @@ async function openTrackTools(track) {
   );
   $("track-download").href = `/admin/api/tracks/${routeId(track.id)}/download`;
   $("track-lyrics-text").hidden = true;
+  activateTab("tab-track-overview");
   definitions("track-details", [["Status", "Loading details…"]]);
   $("track-access-list").replaceChildren();
   $("track-access-form").hidden = true;
@@ -268,15 +411,77 @@ async function refreshTrackDetails(id) {
   );
   if (!result || id !== toolTrack.id) return;
   const meta = result.metadata || {};
+  $("track-tools-title").textContent = meta.title || result.filename;
+  const source = result.tidalId ? "TIDAL" : result.youtubeId ? "YouTube" : "Upload";
+  const trackNum = meta.trackNumber
+    ? meta.totalTracks
+      ? `${meta.trackNumber}/${meta.totalTracks}`
+      : String(meta.trackNumber)
+    : "—";
+  const discNum = meta.discNumber
+    ? meta.totalDiscs
+      ? `${meta.discNumber}/${meta.totalDiscs}`
+      : String(meta.discNumber)
+    : null;
+  const qualityParts = [
+    meta.bitDepth ? `${meta.bitDepth}-bit` : null,
+    meta.sampleRate ? `${meta.sampleRate} Hz` : null,
+    meta.bitrate ? `${Math.round(meta.bitrate / 1000)} kbps` : null,
+    meta.channels ? `${meta.channels} ch` : null,
+  ].filter(Boolean);
+
   definitions("track-details", [
     ["Artist", meta.artist || "—"],
     ["Album", meta.album || "—"],
+    ["Album artist", meta.albumArtist || "—"],
+    ["Year", meta.year ? String(meta.year) : "—"],
+    ["Track / Disc", discNum ? `${trackNum} (Disc ${discNum})` : trackNum],
+    ["Genres", meta.genre?.length ? meta.genre.join(", ") : "—"],
+    [
+      "Predicted genres",
+      meta.predictedGenres?.length ? meta.predictedGenres.join(", ") : "—",
+    ],
+    ["ISRC", result.isrc || meta.isrc || "—"],
+    ["Source", source],
     ["Duration", formatDuration(meta.duration)],
-    ["Format", meta.format || "—"],
-    ["Sample rate", meta.sampleRate ? `${meta.sampleRate} Hz` : "—"],
+    [
+      "Format / Codec",
+      [meta.format, meta.codec, meta.lossless ? "Lossless" : null]
+        .filter(Boolean)
+        .join(" · ") || "—",
+    ],
+    ["Quality", qualityParts.length ? qualityParts.join(" · ") : "—"],
     ["File size", `${(result.size / 1048576).toFixed(2)} MB`],
+    ["Uploaded", localDate(result.uploadedAt)],
   ]);
+
+  const editForm = $("track-edit-form");
+  if (editForm) {
+    const f = editForm.elements;
+    f.title.value = meta.title ?? "";
+    f.artist.value = meta.artist ?? "";
+    f.album.value = meta.album ?? "";
+    f.albumArtist.value = meta.albumArtist ?? "";
+    f.genre.value = meta.genre?.join(", ") ?? "";
+    f.year.value = meta.year ?? "";
+  }
 }
+
+onForm("track-edit-form", async (_form, control, data) => {
+  const id = toolTrack.id;
+  const body = Object.fromEntries(data);
+  body.year = body.year ? Number(body.year) : null;
+  const result = await action(
+    control,
+    "track-tools-feedback",
+    () => api(`/tracks/${routeId(id)}`, { method: "PATCH", body }),
+    "Track updated.",
+  );
+  if (result) {
+    await refreshTrackDetails(id);
+    void loadTracks();
+  }
+});
 
 $("track-lyrics")?.addEventListener("click", async (event) => {
   const result = await action(event.currentTarget, "track-tools-feedback", () =>
@@ -319,13 +524,15 @@ $("track-extract")?.addEventListener("click", async (event) => {
   }
 });
 
-$("track-index")?.addEventListener("click", (event) => {
-  void action(
+$("track-index")?.addEventListener("click", async (event) => {
+  const id = toolTrack.id;
+  const result = await action(
     event.currentTarget,
     "track-tools-feedback",
-    () => api(`/tracks/${routeId(toolTrack.id)}/index`, { method: "POST" }),
-    "Track is indexed for Song Radio.",
+    () => api(`/tracks/${routeId(id)}/index`, { method: "POST" }),
+    "Track indexed for Song Radio.",
   );
+  if (result) await refreshTrackDetails(id);
 });
 
 let users = [];
@@ -848,8 +1055,220 @@ document.addEventListener("admin-ready", ({ detail }) => {
   administrator = detail;
 });
 
+const ALLOWED_FOLDER_EXTS = new Set([
+  ".mp3",
+  ".opus",
+  ".wav",
+  ".flac",
+  ".m4a",
+  ".aac",
+  ".ogg",
+]);
+let stagedFolders = [];
+
+function filterAndSortAudioFiles(files) {
+  return Array.from(files || [])
+    .filter((f) => {
+      const dot = f.name.lastIndexOf(".");
+      return dot >= 0 && ALLOWED_FOLDER_EXTS.has(f.name.slice(dot).toLowerCase());
+    })
+    .sort((a, b) =>
+      (a.webkitRelativePath || a.name).localeCompare(
+        b.webkitRelativePath || b.name,
+        undefined,
+        { numeric: true },
+      ),
+    );
+}
+
+function renderStagedFolders() {
+  const list = $("folder-list");
+  const summary = $("folder-selection-summary");
+  const clearBtn = $("folder-clear-button");
+  const totalTracks = stagedFolders.reduce((sum, f) => sum + f.files.length, 0);
+
+  if (summary) {
+    summary.textContent = stagedFolders.length
+      ? `${stagedFolders.length} ${stagedFolders.length === 1 ? "folder" : "folders"} (${totalTracks} ${totalTracks === 1 ? "track" : "tracks"})`
+      : "No folders added";
+  }
+  if (clearBtn) clearBtn.hidden = stagedFolders.length === 0;
+  if (!list) return;
+
+  list.hidden = stagedFolders.length === 0;
+  list.replaceChildren(
+    ...stagedFolders.map((folder) => {
+      const nameInput = document.createElement("input");
+      nameInput.type = "text";
+      nameInput.maxLength = 120;
+      nameInput.required = true;
+      nameInput.value = folder.name;
+      nameInput.setAttribute("aria-label", `Playlist name for ${folder.name}`);
+      nameInput.addEventListener("input", () => {
+        folder.name = nameInput.value;
+      });
+
+      const item = node("li", "record");
+      const label = node("div", "record-label");
+      label.append(
+        nameInput,
+        node(
+          "p",
+          "muted",
+          `${folder.files.length} ${folder.files.length === 1 ? "track" : "tracks"}`,
+        ),
+      );
+      const actions = node("div", "toolbar");
+      actions.append(
+        button("Remove", "danger-quiet", () => {
+          stagedFolders = stagedFolders.filter((entry) => entry.id !== folder.id);
+          renderStagedFolders();
+        }),
+      );
+      item.append(label, actions);
+      return item;
+    }),
+  );
+}
+
+window.addImportFolders = (entries) => {
+  let addedFolders = 0;
+  let addedTracks = 0;
+  for (const entry of entries) {
+    const files = filterAndSortAudioFiles(entry.files);
+    if (!files.length) continue;
+    stagedFolders.push({
+      id: crypto.randomUUID(),
+      name: (entry.name || "Imported Playlist").slice(0, 120),
+      files,
+    });
+    addedFolders++;
+    addedTracks += files.length;
+  }
+  renderStagedFolders();
+  if (addedFolders > 0) {
+    feedback(
+      "import-feedback",
+      `Added ${addedFolders} ${addedFolders === 1 ? "folder" : "folders"} (${addedTracks} ${addedTracks === 1 ? "track" : "tracks"}). Select an owner and click Import folders into playlists.`,
+    );
+  } else {
+    feedback("import-feedback", "No supported audio files found in dropped folders.", true);
+  }
+};
+
+async function loadImportOwners() {
+  const select = $("folder-playlist-owner");
+  if (!select) return;
+  try {
+    const accountList = await api("/users");
+    const previous = select.value;
+    select.replaceChildren(
+      new Option("My account", ""),
+      ...accountList
+        .filter((u) => u.id !== administrator?.id)
+        .map((u) => new Option(u.username, u.id)),
+    );
+    if (previous) select.value = previous;
+  } catch {}
+}
+
+$("folder-choose-button")?.addEventListener("click", () => {
+  const input = $("audio-folder");
+  if (!input) return;
+  input.value = "";
+  input.click();
+});
+
+$("folder-clear-button")?.addEventListener("click", () => {
+  stagedFolders = [];
+  renderStagedFolders();
+  feedback("import-feedback");
+});
+
+$("audio-folder")?.addEventListener("change", (event) => {
+  const files = filterAndSortAudioFiles(event.currentTarget.files);
+  if (!files.length) {
+    feedback("import-feedback", "No supported audio files found in folder.", true);
+    return;
+  }
+  const folderName =
+    files[0]?.webkitRelativePath?.split("/")[0] || "Imported Playlist";
+  stagedFolders.push({
+    id: crypto.randomUUID(),
+    name: folderName.slice(0, 120),
+    files,
+  });
+  renderStagedFolders();
+  feedback(
+    "import-feedback",
+    `Added “${folderName}” (${files.length} ${files.length === 1 ? "track" : "tracks"}).`,
+  );
+});
+
+onForm("folder-import-form", async (_form, control, data) => {
+  if (!stagedFolders.length) {
+    feedback("import-feedback", "Add at least one folder with audio files first.", true);
+    return;
+  }
+  for (const folder of stagedFolders) {
+    if (!folder.name.trim()) {
+      feedback("import-feedback", "Every folder needs a playlist name.", true);
+      return;
+    }
+  }
+
+  const owner = (data.get("owner") || "").trim();
+  const foldersToImport = stagedFolders.map((f) => ({
+    name: f.name.trim(),
+    files: f.files,
+  }));
+  const totalTracks = foldersToImport.reduce((sum, f) => sum + f.files.length, 0);
+
+  const ok = await action(control, "import-feedback", async () => {
+    let queued = 0;
+    for (let fIdx = 0; fIdx < foldersToImport.length; fIdx++) {
+      const folder = foldersToImport[fIdx];
+      const playlistBody = new FormData();
+      playlistBody.append("name", folder.name);
+      if (owner) playlistBody.append("owner", owner);
+      const playlistRes = await api("/playlists", {
+        method: "POST",
+        body: playlistBody,
+      });
+      const playlistId = playlistRes.playlist.id;
+
+      for (let i = 0; i < folder.files.length; i++) {
+        queued++;
+        feedback(
+          "import-feedback",
+          `Queueing ${queued}/${totalTracks} (${folder.name}): ${folder.files[i].name}`,
+        );
+        const body = new FormData();
+        body.append("file", folder.files[i]);
+        if (owner) body.append("ownerId", owner);
+        body.append("playlistId", playlistId);
+        body.append("playlistIndex", String(i + 1));
+        await api("/imports/file", { method: "POST", body });
+      }
+    }
+    return true;
+  });
+
+  if (ok) {
+    stagedFolders = [];
+    renderStagedFolders();
+    importPage = 1;
+    feedback(
+      "import-feedback",
+      `Queued ${totalTracks} ${totalTracks === 1 ? "track" : "tracks"} across ${foldersToImport.length} ${foldersToImport.length === 1 ? "playlist" : "playlists"}.`,
+    );
+    void loadImports();
+  }
+});
+
 document.addEventListener("admin-page", ({ detail: { page } }) => {
   if (page === "overview") void loadOverview();
+  if (page === "imports") void loadImportOwners();
   if (page === "playlists") void loadPlaylists();
   if (page === "users") void loadUsers();
   if (page === "system") void loadSystem();

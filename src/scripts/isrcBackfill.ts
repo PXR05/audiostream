@@ -1,8 +1,6 @@
 import type { AudioFile } from "../db/schema";
 import { AudioRepository } from "../db/repositories";
-import { getIsrcFromDeezerSearch } from "../utils/deezer";
-import { getIsrcFromMusicBrainzSearch } from "../utils/musicbrainz";
-import { getTidalTrackIsrc } from "../utils/tidal";
+import { resolveTrackIsrc } from "../modules/audio/pipeline/enrich";
 import { NO_ISRC_SENTINEL, normalizeIsrc } from "../utils/isrc";
 import { logger } from "../utils/logger";
 
@@ -45,15 +43,6 @@ function parseCliArgs(argv: string[]): IsrcBackfillOptions {
   }
 
   return opts;
-}
-
-function parseTidalTrackId(value: string | null): number | null {
-  if (!value) return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number.parseInt(trimmed, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return parsed;
 }
 
 function isCandidateForIsrc(
@@ -150,45 +139,20 @@ export async function runIsrcBackfill(
         return;
       }
 
-      let resolvedIsrc: string | null = null;
-      let source: "tidal" | "deezer" | "musicbrainz" | null = null;
+      const { isrc: resolvedIsrc, source } = await resolveTrackIsrc({
+        tidalId: audio.tidalId,
+        title: audio.title,
+        artist: audio.artist,
+        artists: audio.artists,
+        album: audio.album,
+        duration: audio.duration,
+        lookupExternal: true,
+        markSentinel: false,
+      });
 
-      const tidalTrackId = parseTidalTrackId(audio.tidalId);
-      if (tidalTrackId) {
-        resolvedIsrc = await getTidalTrackIsrc(tidalTrackId);
-        if (resolvedIsrc) {
-          source = "tidal";
-          stats.fromTidal++;
-        }
-      }
-
-      if (!resolvedIsrc) {
-        resolvedIsrc = await getIsrcFromDeezerSearch({
-          title: audio.title,
-          artist: audio.artist,
-          artists: audio.artists,
-          album: audio.album,
-          duration: audio.duration,
-        });
-        if (resolvedIsrc) {
-          source = "deezer";
-          stats.fromDeezer++;
-        }
-      }
-
-      if (!resolvedIsrc) {
-        resolvedIsrc = await getIsrcFromMusicBrainzSearch({
-          title: audio.title,
-          artist: audio.artist,
-          artists: audio.artists,
-          album: audio.album,
-          duration: audio.duration,
-        });
-        if (resolvedIsrc) {
-          source = "musicbrainz";
-          stats.fromMusicBrainz++;
-        }
-      }
+      if (source === "tidal") stats.fromTidal++;
+      else if (source === "deezer") stats.fromDeezer++;
+      else if (source === "musicbrainz") stats.fromMusicBrainz++;
 
       if (resolvedIsrc) {
         if (opts.dryRun) {

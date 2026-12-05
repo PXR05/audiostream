@@ -1,5 +1,5 @@
 import { argon2id, argon2Verify } from "hash-wasm";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { UserRepository, SessionRepository } from "../../db/repositories";
 import { sessions, users } from "../../db/schema";
@@ -227,6 +227,75 @@ export abstract class AuthService {
       logger.info(`User deleted: ${userId}`, { context: "AUTH" });
     }
     return deleted;
+  }
+
+  static async hasAdminUser(): Promise<boolean> {
+    const [row] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.role, "admin"))
+      .limit(1);
+    return Boolean(row);
+  }
+
+  static async completeInitialSetup(input: {
+    username: string;
+    password: string;
+    userAgent?: string;
+  }): Promise<{
+    user: { id: string; username: string; role: string };
+    sessionId: string;
+  }> {
+    const username = input.username.trim();
+    if (username.length < 3 || username.length > 50) {
+      throw new Error("Username must be between 3 and 50 characters");
+    }
+    if (input.password.length < 6) {
+      throw new Error("Password must be at least 6 characters");
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    const userId = crypto.randomUUID();
+
+    const user = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(58422108)`);
+      const [existingAdmin] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.role, "admin"))
+        .limit(1);
+      if (existingAdmin) {
+        throw new Error("Setup already completed");
+      }
+
+      const [existingName] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.username, username))
+        .limit(1);
+      if (existingName) {
+        throw new Error("Username already exists");
+      }
+
+      const [created] = await tx
+        .insert(users)
+        .values({
+          id: userId,
+          username,
+          passwordHash,
+          role: "admin",
+          createdAt: new Date(),
+          lastLoginAt: new Date(),
+        })
+        .returning({ id: users.id, username: users.username, role: users.role });
+      return created;
+    });
+
+    const session = await SessionRepository.create(user.id, input.userAgent);
+    logger.info(`Initial admin account '${username}' created via setup`, {
+      context: "AUTH",
+    });
+    return { user, sessionId: session.id };
   }
 
   static async seedAdminUser(): Promise<void> {

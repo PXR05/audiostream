@@ -453,6 +453,49 @@ function navigateTo(targetPage, { push = true } = {}) {
   );
 }
 
+const setupStepTitles = {
+  1: "Step 1 of 4 · Admin account",
+  2: "Step 2 of 4 · Connection & limits",
+  3: "Step 3 of 4 · Song Radio",
+  4: "Step 4 of 4 · Providers & lyrics",
+};
+let setupStep = 1;
+const skippedSetupSteps = new Set();
+
+function setSetupStep(step) {
+  setupStep = step;
+  for (const panel of document.querySelectorAll("[data-setup-step]")) {
+    const isCurrent = Number(panel.dataset.setupStep) === step;
+    panel.hidden = !isCurrent;
+    if (isCurrent) {
+      panel.querySelector("h2")?.focus();
+    }
+  }
+  if ($("setup-step-label")) {
+    $("setup-step-label").textContent = setupStepTitles[step] || "";
+  }
+  if ($("setup-progress")) {
+    $("setup-progress").value = step;
+  }
+  feedback("setup-feedback");
+}
+
+function showSetup() {
+  sessionVersion++;
+  signedIn = false;
+  currentUser = null;
+  loadedPages.clear();
+  stopImportPolling();
+  skippedSetupSteps.clear();
+  setSetupStep(1);
+  $("topbar").hidden = true;
+  $("dashboard").hidden = true;
+  $("sign-in").hidden = true;
+  $("setup-screen").hidden = false;
+  if (navDrawer?.open) navDrawer.close();
+  closePreview();
+}
+
 function showSignIn() {
   sessionVersion++;
   signedIn = false;
@@ -461,6 +504,7 @@ function showSignIn() {
   stopImportPolling();
   $("topbar").hidden = true;
   $("dashboard").hidden = true;
+  $("setup-screen").hidden = true;
   $("sign-in").hidden = false;
   if (navDrawer?.open) navDrawer.close();
   for (const dialog of document.querySelectorAll(
@@ -484,6 +528,7 @@ function showDashboard(user) {
   currentUser = user;
   loadedPages.clear();
   $("topbar").hidden = false;
+  $("setup-screen").hidden = true;
   $("sign-in").hidden = true;
   $("dashboard").hidden = false;
   feedback("account-feedback");
@@ -726,19 +771,12 @@ function preview(track) {
   player.play().catch(() => {});
 }
 
-function openTrackDialog(track, action) {
+function openTrackDialog(track) {
   activeTrack = track;
-  feedback(`${action}-feedback`);
-  if (action === "edit") {
-    const fields = $("edit-form").elements;
-    for (const name of ["title", "artist", "album", "albumArtist", "year"])
-      fields[name].value = track[name] ?? "";
-    fields.genre.value = track.genre?.join(", ") ?? "";
-  } else {
-    $("remove-description").textContent =
-      `“${track.displayTitle}” will be removed from the library and from all playlists.`;
-  }
-  const dialog = $(`${action}-dialog`);
+  feedback("remove-feedback");
+  $("remove-description").textContent =
+    `“${track.displayTitle}” will be removed from the library and from all playlists.`;
+  const dialog = $("remove-dialog");
   dialog.removeAttribute("data-closing");
   dialog.showModal();
 }
@@ -781,9 +819,8 @@ function trackRow(track) {
   const controls = node("div", "track-actions");
   controls.append(
     button("Preview", "quiet", () => preview(track)),
-    button("Edit", "quiet", () => openTrackDialog(track, "edit")),
     button("Details", "quiet", () => openTrackTools(track)),
-    button("Remove", "danger-quiet", () => openTrackDialog(track, "remove")),
+    button("Remove", "danger-quiet", () => openTrackDialog(track)),
   );
   for (const control of controls.children) {
     control.setAttribute(
@@ -857,6 +894,105 @@ window.addEventListener("popstate", () => {
   if (targetPage) navigateTo(targetPage, { push: false });
 });
 
+function validateSetupStepOne() {
+  const form = $("setup-form");
+  if (!form) return false;
+  const el = form.elements;
+  feedback("setup-feedback");
+  if (el.username.value.trim().length < 3) {
+    feedback("setup-feedback", "Username must be at least 3 characters.", true);
+    el.username.focus();
+    return false;
+  }
+  if (el.password.value.length < 6) {
+    feedback("setup-feedback", "Password must be at least 6 characters.", true);
+    el.password.focus();
+    return false;
+  }
+  if (el.password.value !== el.confirmPassword.value) {
+    feedback("setup-feedback", "Passwords do not match.", true);
+    el.confirmPassword.focus();
+    return false;
+  }
+  return true;
+}
+
+async function submitSetup(submitter, { skipRemaining = false } = {}) {
+  const form = $("setup-form");
+  if (!form || !validateSetupStepOne()) return;
+  if (skipRemaining) {
+    for (let s = setupStep; s <= 4; s++) {
+      if (s > 1) skippedSetupSteps.add(s);
+    }
+  }
+  const el = form.elements;
+  const payload = {
+    username: el.username.value.trim(),
+    password: el.password.value,
+  };
+  if (!skippedSetupSteps.has(2)) {
+    if (el.corsOrigin.value.trim()) payload.corsOrigin = el.corsOrigin.value.trim();
+    if (el.ytdlpServiceUrl.value.trim()) {
+      payload.ytdlpServiceUrl = el.ytdlpServiceUrl.value.trim();
+    }
+    if (el.maxFileSizeMb.value) payload.maxFileSizeMb = Number(el.maxFileSizeMb.value);
+    if (el.maxImageSizeMb.value) payload.maxImageSizeMb = Number(el.maxImageSizeMb.value);
+  }
+  if (!skippedSetupSteps.has(3)) {
+    payload.radioModel = el.radioModel.value;
+    payload.radioAutoIndex = el.radioAutoIndex.checked;
+    if (el.radioSliceSeconds.value) {
+      payload.radioSliceSeconds = Number(el.radioSliceSeconds.value);
+    }
+  }
+  if (!skippedSetupSteps.has(4)) {
+    if (el.tidalProxyListUrl.value.trim()) {
+      payload.tidalProxyListUrl = el.tidalProxyListUrl.value.trim();
+    }
+    if (el.youtubeApiKey.value.trim()) payload.youtubeApiKey = el.youtubeApiKey.value.trim();
+    if (el.betterLyricsApiKey.value.trim()) {
+      payload.betterLyricsApiKey = el.betterLyricsApiKey.value.trim();
+    }
+    if (el.lrcRedContactEmail.value.trim()) {
+      payload.lrcRedContactEmail = el.lrcRedContactEmail.value.trim();
+    }
+  }
+
+  setBusy(submitter, true);
+  try {
+    const user = await api("/setup", { method: "POST", body: payload, auth: false });
+    form.reset();
+    showDashboard(user);
+  } catch (error) {
+    feedback("setup-feedback", error.message, true);
+  } finally {
+    setBusy(submitter, false);
+  }
+}
+
+$("setup-form")?.addEventListener("click", (event) => {
+  const btn = event.target.closest("button");
+  if (!btn) return;
+  if (btn.hasAttribute("data-setup-next")) {
+    if (setupStep === 1 && !validateSetupStepOne()) return;
+    skippedSetupSteps.delete(setupStep);
+    if (setupStep < 4) setSetupStep(setupStep + 1);
+  } else if (btn.hasAttribute("data-setup-skip")) {
+    skippedSetupSteps.add(setupStep);
+    if (setupStep < 4) setSetupStep(setupStep + 1);
+  } else if (btn.hasAttribute("data-setup-prev")) {
+    if (setupStep > 1) setSetupStep(setupStep - 1);
+  } else if (btn.hasAttribute("data-setup-finish-skip")) {
+    void submitSetup(btn, { skipRemaining: true });
+  }
+});
+
+$("setup-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  skippedSetupSteps.delete(4);
+  void submitSetup(event.submitter);
+});
+
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   setBusy(event.submitter, true);
@@ -897,6 +1033,26 @@ $("audio-file")?.addEventListener("change", async (event) => {
 });
 
 const dropzone = $("import-dropzone");
+async function readEntryFiles(entry) {
+  if (entry.isFile) {
+    return await new Promise((resolve) =>
+      entry.file((file) => resolve([file]), () => resolve([])),
+    );
+  }
+  if (!entry.isDirectory) return [];
+  const reader = entry.createReader();
+  const entries = [];
+  while (true) {
+    const batch = await new Promise((resolve) =>
+      reader.readEntries(resolve, () => resolve([])),
+    );
+    if (!batch.length) break;
+    entries.push(...batch);
+  }
+  const nested = await Promise.all(entries.map(readEntryFiles));
+  return nested.flat();
+}
+
 if (dropzone) {
   let dragDepth = 0;
   dropzone.addEventListener("dragenter", (event) => {
@@ -914,12 +1070,40 @@ if (dropzone) {
     dragDepth = Math.max(0, dragDepth - 1);
     if (dragDepth === 0) dropzone.classList.remove("is-dragover");
   });
-  dropzone.addEventListener("drop", (event) => {
+  dropzone.addEventListener("drop", async (event) => {
     event.preventDefault();
     dragDepth = 0;
     dropzone.classList.remove("is-dragover");
-    if (event.dataTransfer?.files?.length)
-      void uploadAudioFiles(event.dataTransfer.files);
+
+    const items = Array.from(event.dataTransfer?.items || []);
+    const entries = items
+      .map((item) => item.webkitGetAsEntry?.())
+      .filter(Boolean);
+
+    if (!entries.length) {
+      if (event.dataTransfer?.files?.length) {
+        void uploadAudioFiles(event.dataTransfer.files);
+      }
+      return;
+    }
+
+    const dirEntries = entries.filter((e) => e.isDirectory);
+    const fileEntries = entries.filter((e) => e.isFile);
+
+    if (fileEntries.length) {
+      const files = (await Promise.all(fileEntries.map(readEntryFiles))).flat();
+      if (files.length) void uploadAudioFiles(files);
+    }
+
+    if (dirEntries.length && typeof window.addImportFolders === "function") {
+      const folders = await Promise.all(
+        dirEntries.map(async (dir) => ({
+          name: dir.name,
+          files: await readEntryFiles(dir),
+        })),
+      );
+      window.addImportFolders(folders);
+    }
   });
 }
 
@@ -978,33 +1162,23 @@ $("player")?.addEventListener("error", () => {
     );
 });
 
-for (const action of ["edit", "remove"]) {
-  const dialog = $(`${action}-dialog`);
-  if (!dialog) continue;
-  $(`${action}-form`).addEventListener("submit", async (event) => {
+const removeDialog = $("remove-dialog");
+if (removeDialog) {
+  $("remove-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const track = activeTrack;
     setBusy(event.submitter, true);
-    const body =
-      action === "edit"
-        ? Object.fromEntries(new FormData(event.currentTarget))
-        : undefined;
-    if (body) body.year = body.year ? Number(body.year) : null;
-    feedback(`${action}-feedback`);
+    feedback("remove-feedback");
     try {
       await api(`/tracks/${encodeURIComponent(track.id)}`, {
-        method: action === "edit" ? "PATCH" : "DELETE",
-        body,
+        method: "DELETE",
       });
-      if (action === "remove" && previewId === track.id) closePreview();
-      void closeTopLayer(dialog);
-      feedback(
-        "library-feedback",
-        action === "edit" ? "Track updated." : "Track removed.",
-      );
+      if (previewId === track.id) closePreview();
+      void closeTopLayer(removeDialog);
+      feedback("library-feedback", "Track removed.");
       void loadTracks();
     } catch (error) {
-      feedback(`${action}-feedback`, error.message, true);
+      feedback("remove-feedback", error.message, true);
     } finally {
       setBusy(event.submitter, false);
     }
@@ -1052,5 +1226,14 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("DOMContentLoaded", () => {
   api("/session", { auth: false })
     .then(showDashboard)
-    .catch(() => showSignIn());
+    .catch(async () => {
+      try {
+        const setup = await api("/setup", { auth: false });
+        if (setup?.needsSetup) {
+          showSetup();
+          return;
+        }
+      } catch {}
+      showSignIn();
+    });
 });

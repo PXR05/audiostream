@@ -6,11 +6,16 @@ import { audioController } from "./modules/audio";
 import { authController } from "./modules/auth";
 import { playlistController } from "./modules/playlist";
 import { radioController } from "./modules/radio";
-import { RadioService } from "./modules/radio/service";
+import {
+  registerDefaultStages,
+  startPostProcessing,
+  stopPostProcessing,
+} from "./modules/audio/pipeline";
 import { userController } from "./modules/user";
 import { corsConfig } from "./utils/cors";
 import { MAX_REQUEST_BODY_SIZE } from "./utils/helpers";
 import { logger } from "./utils/logger";
+import { loadServerSettings, seedSettingsFromEnv } from "./utils/settings";
 
 const PORT = parseInt(process.env.PORT || "3000", 10);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -87,7 +92,20 @@ logger.info(`Environment: ${process.env.NODE_ENV || "development"}`, {
   context: "SERVER",
 });
 
-RadioService.startIndexer();
+await seedSettingsFromEnv().catch((error) => {
+  logger.warn(
+    `Could not seed settings from env: ${error instanceof Error ? error.message : String(error)}`,
+    { context: "SERVER" },
+  );
+});
+await loadServerSettings().catch((error) => {
+  logger.warn(
+    `Could not load server settings from DB, using env defaults: ${error instanceof Error ? error.message : String(error)}`,
+    { context: "SERVER" },
+  );
+});
+registerDefaultStages();
+startPostProcessing();
 
 process.on("unhandledRejection", (reason) => {
   logger.error(
@@ -105,11 +123,13 @@ process.on("uncaughtException", (error) => {
 
 process.on("SIGINT", async () => {
   logger.info("Shutting down...", { context: "SERVER" });
+  stopPostProcessing();
   process.exit(0);
 });
 
 process.on("SIGTERM", async () => {
   logger.info("Shutting down...", { context: "SERVER" });
+  stopPostProcessing();
   process.exit(0);
 });
 

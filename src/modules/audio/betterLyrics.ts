@@ -1,4 +1,5 @@
 import { logger } from "../../utils/logger";
+import { getServerSettings } from "../../utils/settings";
 import { parseTimedTtml } from "./lyricsTtml";
 import type { AudioModel } from "./model";
 
@@ -22,7 +23,7 @@ export async function lookupBetterLyrics(track: {
     Accept: "application/json",
     "User-Agent": "AudioStream/1.0 (+https://github.com/PXR05/audiostream)",
   });
-  const apiKey = process.env.BETTER_LYRICS_API_KEY?.trim();
+  const apiKey = getServerSettings().betterLyricsApiKey;
   if (apiKey) headers.set("X-API-Key", apiKey);
 
   try {

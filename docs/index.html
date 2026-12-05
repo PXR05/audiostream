@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AudioStream — Self-Hosted Audio Streaming Backend</title>
+  <meta name="description"
+    content="Self-hosted Bun + Elysia audio streaming backend with Song Radio, metadata enrichment, and an admin dashboard." />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./app.js" defer></script>
+</head>
+
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="shell masthead">
+      <a class="brand" href="#top">AudioStream</a>
+      <nav class="header-nav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#stack">Stack</a>
+        <a href="https://github.com/PXR05/audiostream" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell" id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title">AudioStream</h1>
+      <p class="hero-lead muted">Self-hosted audio streaming backend.</p>
+
+      <div class="code-block">
+        <pre role="region" aria-label="Quick install command" tabindex="0"><code id="cmd-hero-install">curl -fsSL
+            https://raw.githubusercontent.com/PXR05/audiostream/main/install.sh | sh</code></pre>
+        <span class="copy">
+          <button type="button" class="copy-button" command="--copy" commandfor="cmd-hero-install"
+            aria-label="Copy quick install command">
+            <svg class="icon icon-copy" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor"
+              stroke-width="1.4" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="8" height="8" />
+              <path d="M10.5 5.5V2.5H2.5v8h3" />
+            </svg>
+            <svg class="icon icon-check" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor"
+              stroke-width="1.6" aria-hidden="true">
+              <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+            </svg>
+          </button>
+          <span class="tip" role="status"></span>
+        </span>
+      </div>
+
+      <p class="hero-note muted">
+        Linux · Docker Compose v2.24.4+ · Open <code>/admin</code> after
+        install.
+      </p>
+
+      <div class="toolbar">
+        <a class="button primary" href="https://github.com/PXR05/audiostream" target="_blank"
+          rel="noopener noreferrer">GitHub</a>
+        <a class="button secondary" href="https://raw.githubusercontent.com/PXR05/audiostream/main/install.sh"
+          target="_blank" rel="noopener noreferrer">View install.sh</a>
+      </div>
+    </section>
+
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="section-heading">
+        <h2 id="features-title">Features</h2>
+      </div>
+
+      <div class="feature-grid">
+        <article class="feature-cell">
+          <h3>Ingestion</h3>
+          <p>
+            Local uploads, folder-to-playlist imports, YouTube
+            (<code>yt-dlp</code>), and TIDAL sources.
+          </p>
+        </article>
+        <article class="feature-cell">
+          <h3>Metadata &amp; Lyrics</h3>
+          <p>
+            Embedded tags, cover art, ISRC lookup, and synced lyrics via
+            Better Lyrics and LRC.Red.
+          </p>
+        </article>
+        <article class="feature-cell">
+          <h3>Song Radio</h3>
+          <p>
+            <code>pgvector</code> similarity search and automatic genre
+            prediction with local ONNX models.
+          </p>
+        </article>
+        <article class="feature-cell">
+          <h3>Admin Dashboard</h3>
+          <p>
+            Built-in <code>/admin</code> UI for library, imports, playlists,
+            users, health, and live settings.
+          </p>
+        </article>
+        <article class="feature-cell">
+          <h3>Storage</h3>
+          <p>
+            Local filesystem by default with optional S3-compatible object
+            storage.
+          </p>
+        </article>
+        <article class="feature-cell">
+          <h3>Auth &amp; API</h3>
+          <p>
+            Session auth, multi-user playlists, OpenAPI docs, and Cadence
+            player support.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="stack" aria-labelledby="stack-title">
+      <div class="section-heading">
+        <h2 id="stack-title">Stack</h2>
+        <span class="muted">Deployed by <code>install.sh</code></span>
+      </div>
+
+      <div class="arch-flow" aria-label="Architecture flow">
+        <div class="arch-node">
+          <h3>Clients</h3>
+          <p>Cadence web player · REST API</p>
+        </div>
+        <span class="arch-arrow" aria-hidden="true">→</span>
+        <div class="arch-node is-core">
+          <h3>AudioStream</h3>
+          <p>Bun + Elysia · <code>/admin</code> · ONNX radio</p>
+        </div>
+        <span class="arch-arrow" aria-hidden="true">→</span>
+        <ul class="arch-services">
+          <li>
+            <strong>PostgreSQL + pgvector</strong>
+            <span>Library, settings &amp; embeddings</span>
+          </li>
+          <li>
+            <strong>yt-dlp bridge</strong>
+            <span>Remote audio ingestion</span>
+          </li>
+          <li>
+            <strong>Local / S3</strong>
+            <span>Audio files &amp; cover art</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="client" aria-labelledby="client-title">
+      <div class="section-heading">
+        <h2 id="client-title">Client</h2>
+      </div>
+
+      <div class="callout-panel">
+        <div class="callout-copy">
+          <h3>Cadence</h3>
+          <p class="muted">
+            Companion SvelteKit web player built for AudioStream — library
+            search, playlists, queue, mobile UI, and offline caching.
+          </p>
+        </div>
+        <a class="button secondary" href="https://github.com/PXR05/cadence" target="_blank"
+          rel="noopener noreferrer">Open Cadence →</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer shell">
+    <span>AudioStream</span>
+    <nav class="footer-links" aria-label="Footer">
+      <a href="https://github.com/PXR05/audiostream" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://github.com/PXR05/cadence" target="_blank" rel="noopener noreferrer">Cadence</a>
+    </nav>
+  </footer>
+</body>
+
+</html>

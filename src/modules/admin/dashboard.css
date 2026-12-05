@@ -1786,3 +1786,83 @@ dialog:not(.nav-drawer)::backdrop {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.settings-fieldset {
+  margin: 0;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  display: grid;
+  gap: 1rem;
+}
+
+.settings-fieldset legend {
+  padding-inline: 0.4rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.9rem 1.1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.checkbox-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.checkbox-field input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: unset;
+  accent-color: var(--text);
+}
+
+.folder-import {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule);
+}
+
+.folder-import h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+#track-tools {
+  width: min(700px, calc(100vw - 2rem));
+}
+
+.setup-screen {
+  max-width: 540px;
+}
+
+.setup-steps-bar {
+  display: grid;
+  gap: 0.45rem;
+  margin-block: 0.75rem 1.25rem;
+}
+
+.setup-steps-bar progress {
+  width: 100%;
+}
+
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}

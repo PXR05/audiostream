@@ -7,13 +7,12 @@ import {
   getRadioModelDir,
   getRadioTuning,
 } from "../../utils/radio";
+import { getServerSettings } from "../../utils/settings";
 import { Storage } from "../../utils/storage";
 import { RadioService } from "../radio/service";
 
 export async function getAdminHealth() {
-  const bridge =
-    process.env.YTDLP_SERVICE_URL?.trim().replace(/\/+$/, "") ||
-    "http://localhost:8080";
+  const bridge = getServerSettings().ytdlpServiceUrl;
   const [database, downloader, storage, radio] = await Promise.all([
     db.execute(sql`select 1`).then(
       () => true,

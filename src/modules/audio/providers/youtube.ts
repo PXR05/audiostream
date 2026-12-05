@@ -1,29 +1,22 @@
 import { existsSync, unlinkSync } from "fs";
 import { join } from "path";
-import { stat } from "fs/promises";
 import YTMusic from "ytmusic-api";
 import { BaseAudioProvider, type DownloadOptions, type EmitProgress } from "./base";
 import { AudioRepository, PlaylistRepository } from "../../../db/repositories";
 import { generateId, TEMP_DIR } from "../../../utils/helpers";
 import { logger } from "../../../utils/logger";
 import { Storage } from "../../../utils/storage";
+import { getServerSettings } from "../../../utils/settings";
 import { PlaylistService } from "../../playlist/service";
 import { AudioService } from "../service";
 import { AudioModel } from "../model";
-import { NO_ISRC_SENTINEL, normalizeIsrc } from "../../../utils/isrc";
-import { getIsrcFromDeezerSearch } from "../../../utils/deezer";
-import { getIsrcFromMusicBrainzSearch } from "../../../utils/musicbrainz";
-import {
-  extractAndStoreCoverArt,
-  extractAudioMetadata,
-  serializeExtraMetadata,
-} from "../../../utils/metadata";
+import { ingestAudio } from "../pipeline/ingest";
 
 export class YoutubeProvider extends BaseAudioProvider {
   readonly name = "youtube";
 
   async search(query: string): Promise<AudioModel.youtubeSearchResponse> {
-    const apiKey = process.env.YOUTUBE_API_KEY;
+    const apiKey = getServerSettings().youtubeApiKey;
     if (apiKey) {
       const params = new URLSearchParams({
         part: "snippet",
@@ -125,56 +118,7 @@ export class YoutubeProvider extends BaseAudioProvider {
   }
 
   private getYtDlpServiceUrl(): string {
-    return (
-      process.env.YTDLP_SERVICE_URL?.trim() || "http://localhost:8080"
-    ).replace(/\/+$/, "");
-  }
-
-  private extractPrimaryArtistForSearch(
-    metadata: AudioModel.audioMetadata | null,
-  ): string | undefined {
-    const candidate = metadata?.artists?.[0] ?? metadata?.artist;
-    if (!candidate) return undefined;
-    const primary = candidate.split(/\s*(?:,|&)\s*/)[0]?.trim();
-    return primary || candidate;
-  }
-
-  private async resolveYoutubeIsrc(
-    metadata: AudioModel.audioMetadata | null,
-    signal?: AbortSignal,
-  ): Promise<string> {
-    const metadataIsrc = normalizeIsrc(metadata?.isrc);
-    if (metadataIsrc) {
-      return metadataIsrc;
-    }
-
-    const searchArtist = this.extractPrimaryArtistForSearch(metadata);
-
-    const deezerIsrc = await getIsrcFromDeezerSearch({
-      title: metadata?.title,
-      artist: searchArtist ?? metadata?.artist,
-      artists: metadata?.artists,
-      album: metadata?.album,
-      duration: metadata?.duration,
-      signal,
-    });
-    if (deezerIsrc) {
-      return deezerIsrc;
-    }
-
-    const musicbrainzIsrc = await getIsrcFromMusicBrainzSearch({
-      title: metadata?.title,
-      artist: searchArtist ?? metadata?.artist,
-      artists: metadata?.artists,
-      album: metadata?.album,
-      duration: metadata?.duration,
-      signal,
-    });
-    if (musicbrainzIsrc) {
-      return musicbrainzIsrc;
-    }
-
-    return NO_ISRC_SENTINEL;
+    return getServerSettings().ytdlpServiceUrl;
   }
 
   private async downloadYoutubeSingle(
@@ -365,49 +309,26 @@ export class YoutubeProvider extends BaseAudioProvider {
       }
 
       sendEvent({ type: "info", message: "Processing file..." });
-      const [stats, extracted] = await Promise.all([
-        stat(tempFilePath),
-        extractAudioMetadata(tempFilePath, { includeCover: true }),
-      ]);
-      const extractedMetadata = extracted?.metadata ?? null;
-      const [extractedImage, resolvedIsrc] = await Promise.all([
-        extractAndStoreCoverArt(tempFilePath, extracted?.pictures),
-        this.resolveYoutubeIsrc(extractedMetadata, signal),
-      ]);
-
-      await Storage.uploadFromFile(
-        filename,
-        tempFilePath,
-        AudioService.getAudioContentType(".opus"),
-      );
-      if (existsSync(tempFilePath)) unlinkSync(tempFilePath);
-
-      await AudioRepository.create(
-        AudioRepository.fromMetadata(
-          id,
-          filename,
-          stats.size,
-          extractedMetadata ?? undefined,
-          extractedImage ?? undefined,
-          videoId || undefined,
-          undefined,
-          resolvedIsrc,
-          serializeExtraMetadata(extracted?.extra),
-        ),
-      );
-      await this.ensureUserLibraryEntry({
-        audioFileId: id,
+      const ingestResult = await ingestAudio({
+        id,
+        source: "youtube",
+        localFilePath: tempFilePath,
+        ext: ".opus",
         userId,
         playlistId,
         playlistIndex,
+        youtubeId: videoId || undefined,
+        lookupExternalIsrc: true,
+        markNoIsrcSentinel: true,
+        signal,
       });
 
       const result: AudioModel.youtubeResponse = {
         success: true,
-        id,
-        filename,
-        title: extractedMetadata?.title || filename,
-        imageFile: extractedImage || undefined,
+        id: ingestResult.id,
+        filename: ingestResult.filename,
+        title: ingestResult.title,
+        imageFile: ingestResult.imageFile,
         message: "YouTube audio downloaded successfully",
       };
       resolveInFlight(result);

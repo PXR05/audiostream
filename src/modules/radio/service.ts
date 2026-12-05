@@ -1,6 +1,8 @@
 import { status } from "elysia";
 import { AudioRepository, parseEmbeddingCursor, RadioRepository } from "../../db/repositories";
 import { logger } from "../../utils/logger";
+import { mergeGenres } from "../../utils/metadata";
+import { drainStage, enqueueStage, jobStore, radioIndexStage, sweepStage } from "../audio/pipeline/jobs";
 import {
   buildRadioQueue,
   cosineSimilarity,
@@ -35,48 +37,46 @@ export interface RadioResult {
 const HNSW_SHORTLIST_LIMIT = 500;
 const MAX_INDEX_ATTEMPTS = 3;
 
-const pending = new Set<string>();
 const failedAttempts = new Map<string, number>();
-let sweeping = false;
-let timer: Timer | null = null;
 
 export abstract class RadioService {
   static enqueueIndex(audioId: string): void {
     failedAttempts.delete(audioId);
-    pending.add(audioId);
-    void this.drain().catch(() => {});
-  }
-
-  private static async drain(): Promise<void> {
-    if (sweeping) return;
-    const tuning = getRadioTuning();
-    if (!tuning.autoIndex) return;
-    sweeping = true;
-    try {
-      while (pending.size > 0) {
-        const next = pending.values().next().value as string | undefined;
-        if (!next) break;
-        pending.delete(next);
-        await this.indexOneTrack(next);
-      }
-    } finally {
-      sweeping = false;
-    }
+    void enqueueStage(audioId, "radio_index", {
+      force: true,
+    }).catch((error) => {
+      logger.debug(
+        `[RADIO] enqueue failed for ${audioId}: ${error instanceof Error ? error.message : String(error)}`,
+        undefined,
+        { context: "RADIO" },
+      );
+    });
   }
 
   static async indexOneTrack(
     audioId: string,
-    trackHint?: { filename: string; duration: number | null },
+    trackHint?: {
+      filename: string;
+      duration: number | null;
+      genre?: string[] | null;
+      predictedGenres?: string[] | null;
+    },
+    options?: { throwOnError?: boolean; force?: boolean },
   ): Promise<Float32Array | null> {
     const spec = getActiveRadioModel();
     const tuning = getRadioTuning();
     try {
-      const existing = await RadioRepository.findByAudioId(audioId, spec.dim);
-      if (existing && existing.modelName === spec.name && existing.analysisVersion === spec.analysisVersion) {
-        failedAttempts.delete(audioId);
-        return existing.embedding;
+      if (!options?.force) {
+        const existing = await RadioRepository.findByAudioId(audioId, spec.dim);
+        if (existing && existing.modelName === spec.name && existing.analysisVersion === spec.analysisVersion) {
+          failedAttempts.delete(audioId);
+          return existing.embedding;
+        }
       }
-      const track = trackHint ?? (await AudioRepository.findById(audioId));
+      const track =
+        trackHint && trackHint.predictedGenres !== undefined
+          ? trackHint
+          : await AudioRepository.findById(audioId);
       if (!track) return null;
 
       const extractor = await getExtractor();
@@ -86,10 +86,30 @@ export abstract class RadioService {
         sliceSeconds: tuning.sliceSeconds,
         targetSampleRate: extractor.sampleRate,
       });
-      const native = await extractor.extract(pcm);
+      const { embedding: native, genres: rawPredicted } = await extractor.extractWithGenres(pcm);
       const nativeTrimmed = native.length === spec.dim ? native : native.subarray(0, spec.dim);
       const padded = padToSharedWidth(nativeTrimmed, spec.dim, spec.paddedDim);
       await RadioRepository.upsertEmbedding(audioId, spec.name, padded, spec.analysisVersion);
+
+      const arraysEqual = (a: string[], b: string[]) =>
+        a.length === b.length && a.every((v, i) => v === b[i]);
+
+      const currentGenres = track.genre ?? [];
+      const sanitizedGenres = mergeGenres(currentGenres);
+      const currentPredicted = track.predictedGenres ?? [];
+      const nextPredicted = mergeGenres(rawPredicted);
+
+      const patch: { genre?: string[] | null; predictedGenres?: string[] | null } = {};
+      if (!arraysEqual(sanitizedGenres, currentGenres)) {
+        patch.genre = sanitizedGenres.length > 0 ? sanitizedGenres : null;
+      }
+      if (!arraysEqual(nextPredicted, currentPredicted)) {
+        patch.predictedGenres = nextPredicted.length > 0 ? nextPredicted : null;
+      }
+      if (patch.genre !== undefined || patch.predictedGenres !== undefined) {
+        await AudioRepository.update(audioId, patch);
+      }
+
       failedAttempts.delete(audioId);
       return nativeTrimmed;
     } catch (error) {
@@ -99,6 +119,9 @@ export abstract class RadioService {
         `[RADIO] index failed for ${audioId} (attempt ${attempts}/${MAX_INDEX_ATTEMPTS}): ${error instanceof Error ? error.message : String(error)}`,
         { context: "RADIO" },
       );
+      if (options?.throwOnError) {
+        throw error;
+      }
       return null;
     }
   }
@@ -113,38 +136,6 @@ export abstract class RadioService {
       return existing.embedding;
     }
     return await this.indexOneTrack(audioId, trackHint);
-  }
-
-  private static async sweepOnce(): Promise<void> {
-    const spec = getActiveRadioModel();
-    const tuning = getRadioTuning();
-    if (!tuning.autoIndex) return;
-    try {
-      const exhaustedIds = new Set<string>();
-      for (const [id, count] of failedAttempts) {
-        if (count >= MAX_INDEX_ATTEMPTS) exhaustedIds.add(id);
-      }
-      const missing = await RadioRepository.findUnindexedIds(spec.name, spec.analysisVersion, 25, exhaustedIds);
-      for (const m of missing) pending.add(m.id);
-      await this.drain();
-    } catch (error) {
-      logger.debug("[RADIO] sweep failed", error, { context: "RADIO" });
-    }
-  }
-
-  static startIndexer(): void {
-    const tuning = getRadioTuning();
-    if (!tuning.autoIndex) {
-      logger.info("[RADIO] auto-index disabled (RADIO_AUTO_INDEX=false)", { context: "RADIO" });
-      return;
-    }
-    if (timer) return;
-    const spec = getActiveRadioModel();
-    logger.info(`[RADIO] indexer started (model=${spec.name}, dim=${spec.dim})`, { context: "RADIO" });
-    timer = setInterval(() => {
-      void this.sweepOnce();
-    }, tuning.sweepIntervalMs);
-    void this.sweepOnce();
   }
 
   static async getRadio(seedId: string, userId: string, opts: RadioOptions = {}): Promise<RadioResult> {
@@ -229,6 +220,25 @@ export abstract class RadioService {
       totalCount,
       coverage: totalCount === 0 ? 0 : indexedCount / totalCount,
     };
+  }
+
+  static async reindexAll(): Promise<{ totalCount: number }> {
+    const spec = getActiveRadioModel();
+    await RadioRepository.deleteByModel(spec.name);
+    await jobStore.resetStage("radio_index");
+    failedAttempts.clear();
+    void sweepStage(radioIndexStage);
+    const totalCount = await RadioRepository.countTracks();
+    return { totalCount };
+  }
+
+  static async retryFailedIndex(): Promise<{ retried: number }> {
+    const retried = await jobStore.retryFailed("radio_index");
+    failedAttempts.clear();
+    if (retried > 0) {
+      void drainStage(radioIndexStage);
+    }
+    return { retried };
   }
 
   static async similarityToSeed(seedId: string, otherId: string): Promise<number> {

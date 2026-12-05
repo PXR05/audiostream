@@ -51,13 +51,7 @@ export abstract class AudioRepository {
 
   static async create(data: NewAudioFile): Promise<AudioFile> {
     const result = await db.insert(audioFiles).values(data).returning();
-    const created = result[0];
-    if (created) {
-      void import("../../modules/radio/service")
-        .then(({ RadioService }) => RadioService.enqueueIndex(created.id))
-        .catch(() => {});
-    }
-    return created;
+    return result[0];
   }
 
   static async findAll(options?: {
@@ -137,7 +131,10 @@ export abstract class AudioRepository {
       if (options?.genre) {
         const genreQuery = options.genre.trim();
         whereConditions.push(
-          sql`EXISTS (SELECT 1 FROM unnest(${audioFiles.genre}) AS g WHERE lower(g) = lower(${genreQuery}))`,
+          or(
+            sql`EXISTS (SELECT 1 FROM unnest(${audioFiles.genre}) AS g WHERE lower(g) = lower(${genreQuery}))`,
+            sql`EXISTS (SELECT 1 FROM unnest(${audioFiles.predictedGenres}) AS g WHERE lower(g) = lower(${genreQuery}))`,
+          )!,
         );
       }
 
@@ -519,6 +516,7 @@ export abstract class AudioRepository {
         isrc: dbFile.isrc ?? undefined,
         year: dbFile.year ?? undefined,
         genre: dbFile.genre ?? undefined,
+        predictedGenres: dbFile.predictedGenres ?? undefined,
         duration: dbFile.duration ?? undefined,
         bitrate: dbFile.bitrate ?? undefined,
         sampleRate: dbFile.sampleRate ?? undefined,

@@ -1,6 +1,5 @@
 import { existsSync, unlinkSync } from "fs";
 import { join } from "path";
-import { stat } from "fs/promises";
 import { BaseAudioProvider, type DownloadOptions, type EmitProgress } from "./base";
 import { AudioRepository, PlaylistRepository } from "../../../db/repositories";
 import { generateId, TEMP_DIR } from "../../../utils/helpers";
@@ -8,12 +7,7 @@ import { logger } from "../../../utils/logger";
 import { Storage } from "../../../utils/storage";
 import { AudioService } from "../service";
 import { AudioModel } from "../model";
-import { NO_ISRC_SENTINEL, normalizeIsrc } from "../../../utils/isrc";
-import {
-  extractAndStoreCoverArt,
-  extractAudioMetadata,
-  serializeExtraMetadata,
-} from "../../../utils/metadata";
+import { ingestAudio } from "../pipeline/ingest";
 import {
   parseTidalResourceUrl,
   getDownloadUrl,
@@ -388,117 +382,56 @@ export class TidalProvider extends BaseAudioProvider {
 
       const trackInfo = await trackInfoPromise;
       const trackIsrc = await trackIsrcPromise;
-      let embeddedCoverPath: string | null = null;
-      if (trackInfo?.albumCoverUrl) {
-        embeddedCoverPath = await this.downloadCoverForEmbedding(
-          trackInfo.albumCoverUrl,
-          id,
-        );
-      }
+      const resolvedExplicitIsrc = trackIsrc ?? trackInfo?.isrc ?? undefined;
 
-      if (trackInfo || trackIsrc || embeddedCoverPath) {
-        await this.embedMetadataWithFfmpeg(tempFilePath, {
-          title: trackInfo?.title,
-          artist: trackInfo?.artist,
-          album: trackInfo?.album,
-          albumArtist: trackInfo?.albumArtist,
-          trackNumber: trackInfo?.trackNumber,
-          discNumber: trackInfo?.discNumber,
-          releaseDate: trackInfo?.releaseDate,
-          year: trackInfo?.year,
-          genre: trackInfo?.genre,
-          composer: trackInfo?.composer,
-          copyright: trackInfo?.copyright,
-          label: trackInfo?.label,
-          upc: trackInfo?.upc,
-          explicit: trackInfo?.explicit,
-          isrc: trackIsrc ?? trackInfo?.isrc ?? undefined,
-          coverImagePath: embeddedCoverPath ?? undefined,
-        });
-      }
-
-      if (embeddedCoverPath && existsSync(embeddedCoverPath)) {
-        unlinkSync(embeddedCoverPath);
-      }
-
-      const [stats, extracted] = await Promise.all([
-        stat(tempFilePath),
-        extractAudioMetadata(tempFilePath, {
-          includeCover: !trackInfo?.albumCoverUrl,
-        }),
-      ]);
-      const extractedMetadata = extracted?.metadata ?? null;
-
-      let finalMetadata: AudioModel.audioMetadata | undefined;
-      if (extractedMetadata) {
-        finalMetadata = {
-          ...extractedMetadata,
-          title: extractedMetadata.title || trackInfo?.title,
-          artist: extractedMetadata.artist || trackInfo?.artist,
-          album: extractedMetadata.album || trackInfo?.album,
-          bitDepth: extractedMetadata.bitDepth ?? downloadInfo.bitDepth,
-        };
-      } else if (trackInfo) {
-        finalMetadata = {
-          title: trackInfo.title,
-          artist: trackInfo.artist,
-          album: trackInfo.album,
-          bitDepth: downloadInfo.bitDepth,
-        };
-      } else {
-        finalMetadata = {
-          bitDepth: downloadInfo.bitDepth,
-        };
-      }
-
-      const resolvedIsrc =
-        trackIsrc ??
-        trackInfo?.isrc ??
-        normalizeIsrc(extractedMetadata?.isrc) ??
-        NO_ISRC_SENTINEL;
-
-      let extractedImage = trackInfo?.albumCoverUrl
-        ? await this.downloadCoverFromUrl(trackInfo.albumCoverUrl, id)
-        : null;
-      if (!extractedImage) {
-        extractedImage = await extractAndStoreCoverArt(
-          tempFilePath,
-          extracted?.pictures,
-        );
-      }
-
-      const storageFilename = `${id}${ext}`;
-      await Storage.uploadFromFile(
-        storageFilename,
-        tempFilePath,
-        AudioService.getAudioContentType(ext),
-      );
-      await AudioRepository.create(
-        AudioRepository.fromMetadata(
-          id,
-          storageFilename,
-          stats.size,
-          finalMetadata,
-          extractedImage ?? undefined,
-          undefined,
-          trackIdStr,
-          resolvedIsrc,
-          serializeExtraMetadata(extracted?.extra),
-        ),
-      );
-      await this.ensureUserLibraryEntry({
-        audioFileId: id,
+      const ingestResult = await ingestAudio({
+        id,
+        source: "tidal",
+        localFilePath: tempFilePath,
+        ext,
         userId,
         playlistId,
         playlistIndex,
+        tidalId: trackIdStr,
+        explicitIsrc: resolvedExplicitIsrc,
+        coverUrl: trackInfo?.albumCoverUrl,
+        embedTags:
+          trackInfo || trackIsrc
+            ? {
+                title: trackInfo?.title,
+                artist: trackInfo?.artist,
+                album: trackInfo?.album,
+                albumArtist: trackInfo?.albumArtist,
+                trackNumber: trackInfo?.trackNumber,
+                discNumber: trackInfo?.discNumber,
+                releaseDate: trackInfo?.releaseDate,
+                year: trackInfo?.year,
+                genre: trackInfo?.genre,
+                composer: trackInfo?.composer,
+                copyright: trackInfo?.copyright,
+                label: trackInfo?.label,
+                upc: trackInfo?.upc,
+                explicit: trackInfo?.explicit,
+                isrc: resolvedExplicitIsrc,
+              }
+            : undefined,
+        metadataHints: {
+          title: trackInfo?.title,
+          artist: trackInfo?.artist,
+          album: trackInfo?.album,
+          bitDepth: downloadInfo.bitDepth,
+        },
+        lookupExternalIsrc: false,
+        markNoIsrcSentinel: true,
+        signal,
       });
 
       const result: AudioModel.youtubeResponse = {
         success: true,
-        id,
-        filename: storageFilename,
-        title: finalMetadata?.title || storageFilename,
-        imageFile: extractedImage || undefined,
+        id: ingestResult.id,
+        filename: ingestResult.filename,
+        title: ingestResult.title,
+        imageFile: ingestResult.imageFile,
         message: "Tidal audio downloaded successfully",
       };
 

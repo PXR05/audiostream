@@ -9,17 +9,21 @@ import {
 import {
   ALLOWED_AUDIO_EXTENSIONS,
   generateId,
-  MAX_FILE_SIZE,
   TEMP_DIR,
 } from "../../utils/helpers";
 import { logger } from "../../utils/logger";
+import { getServerSettings } from "../../utils/settings";
 import {
   extractAndStoreCoverArt,
   extractAudioMetadata,
-  serializeExtraMetadata,
 } from "../../utils/metadata";
 import { Storage } from "../../utils/storage";
 import type { AudioModel } from "./model";
+import {
+  buildSafeMetadataPatch,
+  getAudioContentType,
+  ingestAudio,
+} from "./pipeline";
 
 function createSeededRandom(seed: string) {
   let hash = 0;
@@ -155,26 +159,7 @@ export abstract class AudioService {
       });
       if (!extracted) return null;
 
-      const patch = AudioRepository.toMetadataPatch(
-        extracted.metadata,
-        serializeExtraMetadata(extracted.extra),
-      );
-      patch.title = patch.title ?? existing.title;
-      patch.artist = patch.artist ?? existing.artist;
-      patch.album = patch.album ?? existing.album;
-      patch.year = patch.year ?? existing.year;
-      patch.genre = patch.genre ?? existing.genre;
-      patch.duration = patch.duration ?? existing.duration;
-      patch.bitrate = patch.bitrate ?? existing.bitrate;
-      patch.sampleRate = patch.sampleRate ?? existing.sampleRate;
-      patch.channels = patch.channels ?? existing.channels;
-      patch.format = patch.format ?? existing.format;
-      if ((!patch.bitDepth || patch.bitDepth === 0) && existing.bitDepth > 0) {
-        patch.bitDepth = existing.bitDepth;
-      }
-      if (extracted.metadata.isrc && !existing.isrc) {
-        patch.isrc = extracted.metadata.isrc;
-      }
+      const patch = buildSafeMetadataPatch(existing, extracted);
 
       if (updateCover) {
         const newCover = await extractAndStoreCoverArt(
@@ -196,16 +181,7 @@ export abstract class AudioService {
   }
 
   static getAudioContentType(ext: string): string {
-    const types: Record<string, string> = {
-      ".mp3": "audio/mpeg",
-      ".opus": "audio/opus",
-      ".wav": "audio/wav",
-      ".flac": "audio/flac",
-      ".m4a": "audio/mp4",
-      ".aac": "audio/aac",
-      ".ogg": "audio/ogg",
-    };
-    return types[ext] ?? "application/octet-stream";
+    return getAudioContentType(ext);
   }
 
   static async getAudioFiles(options: {
@@ -265,12 +241,14 @@ export abstract class AudioService {
   static async uploadFile(
     file: File,
     userId: string,
+    options?: { playlistId?: string; playlistIndex?: number },
   ): Promise<AudioModel.uploadResponse> {
     if (!file) throw status(400, "No file provided");
-    if (file.size > MAX_FILE_SIZE) {
+    const maxFileSizeBytes = getServerSettings().maxFileSizeMb * 1024 * 1024;
+    if (file.size > maxFileSizeBytes) {
       throw status(
         413,
-        `File too large. Maximum size: ${MAX_FILE_SIZE / (1024 * 1024)}MB`,
+        `File too large. Maximum size: ${maxFileSizeBytes / (1024 * 1024)}MB`,
       );
     }
     const ext = extname(file.name).toLowerCase();
@@ -293,44 +271,23 @@ export abstract class AudioService {
     }
 
     try {
-      const extracted = await extractAudioMetadata(tempFilePath, {
-        includeCover: true,
+      const result = await ingestAudio({
+        id,
+        source: "file",
+        localFilePath: tempFilePath,
+        ext,
         originalFilename: file.name,
+        userId: userId || undefined,
+        playlistId: options?.playlistId,
+        playlistIndex: options?.playlistIndex,
+        lookupExternalIsrc: false,
+        markNoIsrcSentinel: false,
       });
-      const extractedImage = await extractAndStoreCoverArt(
-        tempFilePath,
-        extracted?.pictures,
-      );
-      await Storage.uploadFromFile(
-        filename,
-        tempFilePath,
-        this.getAudioContentType(ext),
-      );
-      await AudioRepository.create(
-        AudioRepository.fromMetadata(
-          id,
-          filename,
-          file.size,
-          extracted?.metadata,
-          extractedImage ?? undefined,
-          undefined,
-          undefined,
-          undefined,
-          serializeExtraMetadata(extracted?.extra),
-        ),
-      );
-      if (userId) {
-        await AudioFileUserRepository.create({
-          id: crypto.randomUUID(),
-          audioFileId: id,
-          userId,
-        });
-      }
       return {
         success: true,
-        id,
-        filename,
-        imageFile: extractedImage || undefined,
+        id: result.id,
+        filename: result.filename,
+        imageFile: result.imageFile,
         message: "File uploaded successfully",
       };
     } finally {

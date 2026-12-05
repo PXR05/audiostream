@@ -182,12 +182,35 @@ function parseBooleanFlag(raw: string | undefined): boolean | undefined {
   return undefined;
 }
 
+const IGNORED_GENRES = new Set(["music", "non-music"]);
+
+export function isValidGenre(genre: string): boolean {
+  const cleaned = cleanString(genre);
+  return cleaned !== undefined && !IGNORED_GENRES.has(cleaned.toLowerCase());
+}
+
+export function mergeGenres(
+  ...lists: Array<readonly string[] | null | undefined>
+): string[] {
+  const expanded: string[] = [];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const item of list) {
+      const cleaned = cleanString(item);
+      if (cleaned && isValidGenre(cleaned)) {
+        expanded.push(cleaned);
+      }
+    }
+  }
+  return cleanStringArray(expanded);
+}
+
 function splitGenres(values: string[]): string[] {
   const expanded: string[] = [];
   for (const value of values) {
     for (const part of value.split(/[;|]/)) {
       const cleaned = cleanString(part);
-      if (cleaned) expanded.push(cleaned);
+      if (cleaned && isValidGenre(cleaned)) expanded.push(cleaned);
     }
   }
   return cleanStringArray(expanded);

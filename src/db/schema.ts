@@ -6,6 +6,7 @@ import {
   boolean,
   jsonb,
   index,
+  uniqueIndex,
   timestamp,
   primaryKey,
   vector,
@@ -34,6 +35,7 @@ export const audioFiles = pgTable(
     compilation: boolean("compilation").default(false).notNull(),
     year: integer("year"),
     genre: text("genre").array(),
+    predictedGenres: text("predicted_genres").array(),
     duration: real("duration"),
     bitrate: real("bitrate"),
     sampleRate: integer("sample_rate"),
@@ -64,6 +66,7 @@ export const audioFiles = pgTable(
       table.trackNumber,
     ),
     index("genre_gin_idx").using("gin", table.genre),
+    index("predicted_genres_gin_idx").using("gin", table.predictedGenres),
     index("artists_gin_idx").using("gin", table.artists),
     index("isrc_idx").on(table.isrc),
     index("uploaded_at_idx").on(table.uploadedAt),
@@ -249,3 +252,49 @@ export const adminImports = pgTable(
   (table) => [index("admin_imports_created_at_idx").on(table.createdAt)],
 );
 export type NewAudioEmbedding = typeof audioEmbeddings.$inferInsert;
+
+export const serverSettings = pgTable("server_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type ServerSetting = typeof serverSettings.$inferSelect;
+
+export const audioProcessingJobs = pgTable(
+  "audio_processing_jobs",
+  {
+    id: text("id").primaryKey(),
+    audioFileId: text("audio_file_id")
+      .notNull()
+      .references(() => audioFiles.id, { onDelete: "cascade" }),
+    stage: text("stage").notNull(),
+    status: text("status")
+      .$type<"pending" | "running" | "completed" | "failed">()
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(3),
+    lastError: text("last_error"),
+    availableAt: timestamp("available_at").defaultNow().notNull(),
+    startedAt: timestamp("started_at"),
+    completedAt: timestamp("completed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("audio_processing_jobs_audio_stage_uidx").on(
+      table.audioFileId,
+      table.stage,
+    ),
+    index("audio_processing_jobs_queue_idx").on(
+      table.stage,
+      table.status,
+      table.availableAt,
+    ),
+    index("audio_processing_jobs_audio_idx").on(table.audioFileId),
+  ],
+);
+
+export type AudioProcessingJob = typeof audioProcessingJobs.$inferSelect;
+export type NewAudioProcessingJob = typeof audioProcessingJobs.$inferInsert;

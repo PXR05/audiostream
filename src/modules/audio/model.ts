@@ -85,6 +85,7 @@ export namespace AudioModel {
     isrc: t.Optional(t.String()),
     year: t.Optional(t.Number()),
     genre: t.Optional(t.Array(t.String())),
+    predictedGenres: t.Optional(t.Array(t.String())),
     duration: t.Optional(t.Number()),
     bitrate: t.Optional(t.Number()),
     sampleRate: t.Optional(t.Number()),

@@ -1,6 +1,12 @@
-const TIDAL_PROXY_LIST_URL = process.env.TIDAL_PROXY_LIST_URL;
+import { getServerSettings } from "./settings";
+
 const TIDAL_PROXY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const TIDAL_PROXY_LIST_TIMEOUT_MS = 10_000;
+
+export function clearTidalProxyCache(): void {
+  tidalProxyApiCache = null;
+  tidalProxyApiCacheExpiresAt = 0;
+}
 
 const TIDAL_FALLBACK_PROXY_APIS = [
   "https://maus.qqdl.site",
@@ -40,11 +46,14 @@ function parseTidalProxyList(value: unknown): string[] {
   return Array.from(unique);
 }
 
-async function fetchTidalProxyApis(signal?: AbortSignal): Promise<string[]> {
-  if (!TIDAL_PROXY_LIST_URL) {
-    throw new Error("TIDAL_PROXY_LIST_URL environment variable is not set");
+async function fetchTidalProxyApis(
+  listUrl: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  if (!listUrl) {
+    throw new Error("TIDAL_PROXY_LIST_URL setting is not configured");
   }
-  const resp = await fetch(TIDAL_PROXY_LIST_URL, {
+  const resp = await fetch(listUrl, {
     signal: signal ?? AbortSignal.timeout(TIDAL_PROXY_LIST_TIMEOUT_MS),
   });
 
@@ -74,11 +83,12 @@ export async function getTidalProxyApis(
   }
 
   tidalProxyApiFetchPromise = (async () => {
-    if (!TIDAL_PROXY_LIST_URL) {
+    const listUrl = getServerSettings().tidalProxyListUrl;
+    if (!listUrl) {
       return TIDAL_FALLBACK_PROXY_APIS;
     }
     try {
-      const proxies = await fetchTidalProxyApis(signal);
+      const proxies = await fetchTidalProxyApis(listUrl, signal);
       tidalProxyApiCache = proxies;
       tidalProxyApiCacheExpiresAt = Date.now() + TIDAL_PROXY_CACHE_TTL_MS;
       return proxies;

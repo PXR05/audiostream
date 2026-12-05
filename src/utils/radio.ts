@@ -1,7 +1,10 @@
 import { existsSync } from "fs";
 import { join } from "path";
+import { EFFNET_LABELS } from "./effnetLabels";
 import { MODELS_DIR, TEMP_DIR } from "./helpers";
 import { logger } from "./logger";
+import { isValidGenre, mergeGenres } from "./metadata";
+import { getServerSettings } from "./settings";
 import { Storage } from "./storage";
 
 // ============================================================================
@@ -32,7 +35,7 @@ export const RADIO_MODELS: Record<RadioModelName, RadioModelSpec> = {
     paddedDim: PADDED_DIM,
     sampleRate: 16000,
     file: "effnet.onnx",
-    analysisVersion: 1,
+    analysisVersion: 3,
     melBands: 96,
     patchFrames: 128,
     layout: "bhw",
@@ -64,16 +67,12 @@ export const RADIO_MODELS: Record<RadioModelName, RadioModelSpec> = {
   },
 };
 
-function parseModelName(raw: string | undefined): RadioModelName {
-  const v = (raw ?? "effnet").trim().toLowerCase();
-  if (v === "effnet" || v === "musicnn" || v === "clap") return v;
-  logger.warn(`[RADIO] Unknown RADIO_MODEL="${raw}", falling back to effnet`, { context: "RADIO" });
-  return "effnet";
+export function getActiveRadioModel(): RadioModelSpec {
+  return RADIO_MODELS[getServerSettings().radioModel];
 }
 
-function parseNum(raw: string | undefined, fallback: number): number {
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+export function getRadioModelDir(): string {
+  return process.env.RADIO_MODEL_DIR?.trim() || MODELS_DIR;
 }
 
 export interface RadioTuning {
@@ -88,25 +87,18 @@ export interface RadioTuning {
   maxCandidates: number;
 }
 
-export function getActiveRadioModel(): RadioModelSpec {
-  return RADIO_MODELS[parseModelName(process.env.RADIO_MODEL)];
-}
-
-export function getRadioModelDir(): string {
-  return process.env.RADIO_MODEL_DIR?.trim() || MODELS_DIR;
-}
-
 export function getRadioTuning(): RadioTuning {
+  const s = getServerSettings();
   return {
-    sliceSeconds: parseNum(process.env.RADIO_SLICE_SECONDS, 30),
-    lambda: Number(process.env.RADIO_MMR_LAMBDA ?? 0.7),
-    temperature: Number(process.env.RADIO_TEMPERATURE ?? 0.08),
-    topK: Math.floor(parseNum(process.env.RADIO_TOP_K, 25)),
-    artistCooldown: Math.floor(parseNum(process.env.RADIO_ARTIST_COOLDOWN, 4)),
-    albumCooldown: Math.floor(parseNum(process.env.RADIO_ALBUM_COOLDOWN, 3)),
-    autoIndex: (process.env.RADIO_AUTO_INDEX ?? "true").toLowerCase() !== "false",
-    sweepIntervalMs: Math.floor(parseNum(process.env.RADIO_SWEEP_INTERVAL_MS, 5000)),
-    maxCandidates: Math.floor(parseNum(process.env.RADIO_MAX_CANDIDATES, 20000)),
+    sliceSeconds: s.radioSliceSeconds,
+    lambda: s.radioMmrLambda,
+    temperature: s.radioTemperature,
+    topK: s.radioTopK,
+    artistCooldown: s.radioArtistCooldown,
+    albumCooldown: s.radioAlbumCooldown,
+    autoIndex: s.radioAutoIndex,
+    sweepIntervalMs: s.radioSweepIntervalMs,
+    maxCandidates: s.radioMaxCandidates,
   };
 }
 
@@ -375,11 +367,49 @@ export const MEL_SPEC = { nFft: N_FFT, hop: HOP, nMels: N_MELS, patchFrames: PAT
 // ONNX & Mock Audio Embedding Extractors
 // ============================================================================
 
+export interface RadioExtractionResult {
+  embedding: Float32Array;
+  genres: string[];
+}
+
 export interface RadioExtractor {
   readonly model: RadioModelName;
   readonly dimension: number;
   readonly sampleRate: number;
   extract(pcm: Float32Array): Promise<Float32Array>;
+  extractWithGenres(pcm: Float32Array): Promise<RadioExtractionResult>;
+}
+
+export function extractEffnetGenres(
+  activations: Float32Array,
+  options?: { threshold?: number; fallbackThreshold?: number; maxStyles?: number },
+): string[] {
+  const threshold = options?.threshold ?? 0.15;
+  const fallbackThreshold = options?.fallbackThreshold ?? 0.08;
+  const maxStyles = options?.maxStyles ?? 3;
+  const count = Math.min(activations.length, EFFNET_LABELS.length);
+  if (count === 0) return [];
+
+  const ranked = Array.from({ length: count }, (_, i) => {
+    const label = EFFNET_LABELS[i]!;
+    const sep = label.indexOf("---");
+    const parent = sep >= 0 ? label.slice(0, sep) : label;
+    const style = sep >= 0 ? label.slice(sep + 3) : label;
+    return { score: activations[i]!, parent, style };
+  })
+    .filter((entry) => isValidGenre(entry.parent) && isValidGenre(entry.style))
+    .sort((a, b) => b.score - a.score);
+
+  let picked = ranked.filter((r) => r.score >= threshold).slice(0, maxStyles);
+  if (picked.length === 0 && ranked[0] && ranked[0].score >= fallbackThreshold) {
+    picked = [ranked[0]];
+  }
+  if (picked.length === 0) return [];
+
+  return mergeGenres(
+    picked.map((p) => p.style),
+    [picked[0]!.parent],
+  );
 }
 
 export function l2Normalize(vec: Float32Array): Float32Array {
@@ -444,6 +474,10 @@ export class MockRadioExtractor implements RadioExtractor {
     const out = new Float32Array(this.dimension);
     for (let i = 0; i < this.dimension; i++) out[i] = rand() * 2 - 1;
     return l2Normalize(out);
+  }
+
+  async extractWithGenres(pcm: Float32Array): Promise<RadioExtractionResult> {
+    return { embedding: await this.extract(pcm), genres: [] };
   }
 }
 
@@ -518,6 +552,11 @@ export class OnnxRadioExtractor implements RadioExtractor {
   }
 
   async extract(pcm: Float32Array): Promise<Float32Array> {
+    const { embedding } = await this.extractWithGenres(pcm);
+    return embedding;
+  }
+
+  async extractWithGenres(pcm: Float32Array): Promise<RadioExtractionResult> {
     await this.ensureLoaded();
     if (!this.session || !this.ort) throw new Error("ONNX session failed to load");
     const { data, dims, numPatches } = pcmToMelTensor(pcm, this.spec.patchFrames, this.spec.layout);
@@ -533,7 +572,28 @@ export class OnnxRadioExtractor implements RadioExtractor {
         fixed[i] = fixed[i]! + rows[base + i]!;
       }
     }
-    return l2Normalize(fixed);
+
+    let genres: string[] = [];
+    const activationsOut = out["activations"];
+    if (
+      this.spec.name === "effnet" &&
+      activationsOut &&
+      activationsOut.data.length === numPatches * EFFNET_LABELS.length
+    ) {
+      const avg = new Float32Array(EFFNET_LABELS.length);
+      for (let b = 0; b < numPatches; b++) {
+        const base = b * EFFNET_LABELS.length;
+        for (let i = 0; i < EFFNET_LABELS.length; i++) {
+          avg[i] = avg[i]! + activationsOut.data[base + i]!;
+        }
+      }
+      for (let i = 0; i < EFFNET_LABELS.length; i++) {
+        avg[i] = avg[i]! / numPatches;
+      }
+      genres = extractEffnetGenres(avg);
+    }
+
+    return { embedding: l2Normalize(fixed), genres };
   }
 }
 

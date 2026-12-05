@@ -1,6 +1,7 @@
 import { getSchemaValidator, t } from "elysia";
 import { normalizeForMatching, normalizeIsrc, NO_ISRC_SENTINEL } from "../../utils/isrc";
 import { logger } from "../../utils/logger";
+import { getServerSettings } from "../../utils/settings";
 import type { AudioModel } from "./model";
 import { parseTimedTtml } from "./lyricsTtml";
 
@@ -91,7 +92,7 @@ function selectMatch(hits: SearchHit[], track: TrackLookup, subtitle = "") {
 }
 
 export async function lookupLrcRed(track: TrackLookup): Promise<AudioModel.lyricsResponse | undefined | null> {
-  const contact = process.env.LRC_RED_CONTACT_EMAIL?.trim();
+  const contact = getServerSettings().lrcRedContactEmail;
   if (!contact) return undefined;
   if (Date.now() < retryAfter) return null;
   const headers = { "User-Agent": `AudioStream (+https://github.com/PXR05/audiostream; ${contact})` };
