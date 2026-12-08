@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { AudioRepository } from "../../db/repositories/audio";
 import type { AudioModel } from "./model";
 import { logger } from "../../utils/logger";
+import { getServerSettings } from "../../utils/settings";
 import { lookupBetterLyrics } from "./betterLyrics";
 import { lookupLrcRed } from "./lrcRed";
 
@@ -196,8 +197,17 @@ export async function resolveLyrics(
   const album = metadata?.album?.trim();
   const duration = Math.round(metadata?.duration ?? 0);
   const isrc = metadata?.isrc;
+  const providers = getServerSettings().lyricsProviders;
 
-  const key = JSON.stringify([isrc, title, artist, primaryArtist, album, metadata?.duration]);
+  const key = JSON.stringify([
+    isrc,
+    title,
+    artist,
+    primaryArtist,
+    album,
+    metadata?.duration,
+    providers,
+  ]);
   const cached = cache.get(key);
   if (!refetch && cached && cached.expiresAt > Date.now()) return cached.result;
   if (cached && cached.expiresAt <= Date.now()) cache.delete(key);
@@ -206,28 +216,57 @@ export async function resolveLyrics(
   if (inFlight) return inFlight;
 
   const lookup = (async () => {
-    const red = await lookupLrcRed({ isrc, title, artist, primaryArtist, album, duration: metadata?.duration });
-    if (red) return red;
-    if (!title || !artist) return red === null ? null : unavailable;
+    if (providers.length === 0) return unavailable;
 
-    const artistNames = primaryArtist && primaryArtist !== artist ? [artist, primaryArtist] : [artist];
-    let failed = red === null;
-    for (const artistName of artistNames) {
-      const better = await lookupBetterLyrics({ title, artist: artistName, album, duration: duration || undefined });
-      if (better) return better;
-      failed ||= better === null;
+    const artistNames =
+      primaryArtist && primaryArtist !== artist
+        ? [artist, primaryArtist]
+        : artist
+          ? [artist]
+          : [];
+    let failed = false;
+
+    for (const provider of providers) {
+      if (provider === "lrc-red") {
+        const red = await lookupLrcRed({
+          isrc,
+          title,
+          artist,
+          primaryArtist,
+          album,
+          duration: metadata?.duration,
+        });
+        if (red) return red;
+        if (red === null) failed = true;
+      } else if (provider === "betterlyrics") {
+        if (!title || artistNames.length === 0) continue;
+        for (const artistName of artistNames) {
+          const better = await lookupBetterLyrics({
+            title,
+            artist: artistName,
+            album,
+            duration: duration || undefined,
+          });
+          if (better) return better;
+          if (better === null) failed = true;
+        }
+      } else if (provider === "lrclib") {
+        if (!title || artistNames.length === 0) continue;
+        const url = new URL("https://lrclib.net/api/get");
+        url.searchParams.set("track_name", title);
+        if (album) url.searchParams.set("album_name", album);
+        if (duration >= 1 && duration <= 3600) {
+          url.searchParams.set("duration", String(duration));
+        }
+        for (const artistName of artistNames) {
+          url.searchParams.set("artist_name", artistName);
+          const result = await loadLrclibLyrics(url);
+          if (result && result.status !== "unavailable") return result;
+          if (result === null) failed = true;
+        }
+      }
     }
 
-    const url = new URL("https://lrclib.net/api/get");
-    url.searchParams.set("track_name", title);
-    if (album) url.searchParams.set("album_name", album);
-    if (duration >= 1 && duration <= 3600) url.searchParams.set("duration", String(duration));
-    for (const artistName of artistNames) {
-      url.searchParams.set("artist_name", artistName);
-      const result = await loadLrclibLyrics(url);
-      if (result && result.status !== "unavailable") return result;
-      failed ||= result === null;
-    }
     return failed ? null : unavailable;
   })();
   pending.set(key, lookup);

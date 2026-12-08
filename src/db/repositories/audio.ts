@@ -2,6 +2,9 @@ import { db } from "../index";
 import {
   audioFiles,
   audioLyrics,
+  audioVariants,
+  type AudioVariant,
+  type NewAudioVariant,
   type NewAudioFile,
   type AudioFile,
   audioFileUsers,
@@ -40,6 +43,102 @@ export abstract class AudioRepository {
       set: { signature: entry.signature, result: entry.result, fetchedAt: entry.fetchedAt },
       setWhere: lte(audioLyrics.fetchedAt, entry.fetchedAt),
     });
+  }
+
+  static async findVariantsByAudioId(
+    audioFileId: string,
+  ): Promise<AudioVariant[]> {
+    return db
+      .select()
+      .from(audioVariants)
+      .where(eq(audioVariants.audioFileId, audioFileId))
+      .orderBy(asc(audioVariants.format));
+  }
+
+  static async findVariantsByAudioIds(
+    audioFileIds: string[],
+  ): Promise<Map<string, AudioVariant[]>> {
+    const map = new Map<string, AudioVariant[]>();
+    if (audioFileIds.length === 0) return map;
+    const rows = await db
+      .select()
+      .from(audioVariants)
+      .where(inArray(audioVariants.audioFileId, audioFileIds))
+      .orderBy(asc(audioVariants.format));
+    for (const row of rows) {
+      const list = map.get(row.audioFileId);
+      if (list) list.push(row);
+      else map.set(row.audioFileId, [row]);
+    }
+    return map;
+  }
+
+  static async findVariant(
+    audioFileId: string,
+    formatOrProfile: string,
+  ): Promise<AudioVariant | undefined> {
+    const key = formatOrProfile.trim().toLowerCase().replace(/^\./, "");
+    const [byProfile] = await db
+      .select()
+      .from(audioVariants)
+      .where(
+        and(
+          eq(audioVariants.audioFileId, audioFileId),
+          eq(audioVariants.profile, key),
+        ),
+      )
+      .limit(1);
+    if (byProfile) return byProfile;
+
+    const normalizedFormat = key === "m4a" ? "aac" : key;
+    const [byFormat] = await db
+      .select()
+      .from(audioVariants)
+      .where(
+        and(
+          eq(audioVariants.audioFileId, audioFileId),
+          eq(audioVariants.format, normalizedFormat),
+        ),
+      )
+      .orderBy(asc(audioVariants.profile))
+      .limit(1);
+    return byFormat;
+  }
+
+  static async upsertVariant(data: NewAudioVariant): Promise<AudioVariant> {
+    const profile = data.profile.trim().toLowerCase();
+    const format = data.format.trim().toLowerCase();
+    const [row] = await db
+      .insert(audioVariants)
+      .values({ ...data, profile, format })
+      .onConflictDoUpdate({
+        target: [audioVariants.audioFileId, audioVariants.profile],
+        set: {
+          format,
+          codec: data.codec ?? null,
+          filename: data.filename,
+          size: data.size,
+          bitrate: data.bitrate ?? null,
+          sampleRate: data.sampleRate ?? null,
+          bitDepth: data.bitDepth ?? 0,
+          channels: data.channels ?? null,
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  static async deleteVariantsByAudioId(
+    audioFileId: string,
+  ): Promise<AudioVariant[]> {
+    return db
+      .delete(audioVariants)
+      .where(eq(audioVariants.audioFileId, audioFileId))
+      .returning();
+  }
+
+  static async deleteAllVariants(): Promise<AudioVariant[]> {
+    return db.delete(audioVariants).returning();
   }
 
   private static activeUserAccessCondition(userId: string) {
@@ -483,14 +582,28 @@ export abstract class AudioRepository {
 
   static toAudioModel(
     dbFile: AudioFile,
-    options?: { includeLyrics?: boolean },
+    options?: { includeLyrics?: boolean; variants?: AudioVariant[] },
   ): AudioModel.audioFile {
     const includeLyrics = options?.includeLyrics ?? false;
+    const variants = options?.variants;
     const hasReplayGain =
       dbFile.replayGainTrackGain !== null ||
       dbFile.replayGainTrackPeak !== null ||
       dbFile.replayGainAlbumGain !== null ||
       dbFile.replayGainAlbumPeak !== null;
+
+    const primaryFormat =
+      dbFile.format?.trim().toLowerCase() ||
+      dbFile.filename.split(".").pop()?.trim().toLowerCase();
+    const availableFormats =
+      variants && variants.length > 0
+        ? [
+            ...new Set([
+              ...(primaryFormat ? [primaryFormat] : []),
+              ...variants.map((v) => v.profile.trim().toLowerCase()),
+            ]),
+          ]
+        : undefined;
 
     return {
       id: dbFile.id,
@@ -502,6 +615,22 @@ export abstract class AudioRepository {
       youtubeId: dbFile.youtubeId ?? undefined,
       tidalId: dbFile.tidalId ?? undefined,
       isrc: dbFile.isrc ?? undefined,
+      variants:
+        variants && variants.length > 0
+          ? variants.map((v) => ({
+              id: v.id,
+              profile: v.profile,
+              format: v.format,
+              codec: v.codec ?? undefined,
+              filename: v.filename,
+              size: v.size,
+              bitrate: v.bitrate ?? undefined,
+              sampleRate: v.sampleRate ?? undefined,
+              bitDepth: v.bitDepth,
+              channels: v.channels ?? undefined,
+            }))
+          : undefined,
+      availableFormats,
       metadata: {
         title: dbFile.title ?? undefined,
         artist: dbFile.artist ?? undefined,

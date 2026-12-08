@@ -1,10 +1,12 @@
 import { status } from "elysia";
-import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
   adminImports,
   audioFiles,
   audioFileUsers,
+  audioLyrics,
+  audioVariants,
   playlistItems,
   playlists,
   users,
@@ -13,11 +15,37 @@ import { PlaylistRepository, UserRepository } from "../../db/repositories";
 import { AuthService } from "../auth/service";
 
 export async function getOverview() {
-  const [[library], [collections], [accounts], imports] = await Promise.all([
+  const [
+    [library],
+    [variantStats],
+    [lyricsDirect],
+    [lyricsCached],
+    [collections],
+    [accounts],
+    imports,
+    recentImports,
+  ] = await Promise.all([
+    db
+      .select({
+        total: count(),
+        bytes: sql<number>`coalesce(sum(${audioFiles.size}), 0)::bigint`,
+      })
+      .from(audioFiles)
+      .where(isNull(audioFiles.deletedAt)),
+    db
+      .select({
+        total: count(),
+        bytes: sql<number>`coalesce(sum(${audioVariants.size}), 0)::bigint`,
+      })
+      .from(audioVariants),
     db
       .select({ total: count() })
       .from(audioFiles)
-      .where(isNull(audioFiles.deletedAt)),
+      .where(and(isNull(audioFiles.deletedAt), isNotNull(audioFiles.lyrics))),
+    db
+      .select({ total: count() })
+      .from(audioLyrics)
+      .where(sql`${audioLyrics.result}->>'status' != 'unavailable'`),
     db
       .select({ total: count() })
       .from(playlists)
@@ -27,12 +55,30 @@ export async function getOverview() {
       .select({ state: adminImports.state, total: count() })
       .from(adminImports)
       .groupBy(adminImports.state),
+    db
+      .select({
+        id: adminImports.id,
+        source: adminImports.source,
+        label: adminImports.label,
+        state: adminImports.state,
+        message: adminImports.message,
+        updatedAt: adminImports.updatedAt,
+      })
+      .from(adminImports)
+      .orderBy(desc(adminImports.updatedAt))
+      .limit(5),
   ]);
   return {
     tracks: library.total,
+    totalBytes: Number(library.bytes) + Number(variantStats.bytes),
+    variants: variantStats.total,
+    lyricsCount: Math.max(lyricsDirect.total, lyricsCached.total),
     playlists: collections.total,
     users: accounts.total,
     imports,
+    recentImports,
+    uptimeSeconds: Math.floor(process.uptime()),
+    memoryMb: Math.round(process.memoryUsage().rss / 1048576),
   };
 }
 

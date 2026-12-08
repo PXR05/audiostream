@@ -14,6 +14,8 @@ import { db } from "../../db";
 import {
   audioFiles,
   audioFileUsers,
+  audioLyrics,
+  audioVariants,
   playlistItems,
   playlists,
 } from "../../db/schema";
@@ -54,6 +56,7 @@ export async function listTracks(
       duration: audioFiles.duration,
       filename: audioFiles.filename,
       imageFile: audioFiles.imageFile,
+      lyrics: audioFiles.lyrics,
       tidalId: audioFiles.tidalId,
       youtubeId: audioFiles.youtubeId,
     })
@@ -74,17 +77,66 @@ export async function listTracks(
     .orderBy(trackOrder[sort], desc(audioFiles.id))
     .offset((page - 1) * pageSize)
     .limit(pageSize + 1);
+  const pageRows = rows.slice(0, pageSize);
+  const pageIds = pageRows.map((row) => row.id);
+  const [variantMap, lyricsRows] = await Promise.all([
+    AudioRepository.findVariantsByAudioIds(pageIds),
+    pageIds.length > 0
+      ? db
+          .select({
+            audioFileId: audioLyrics.audioFileId,
+            result: audioLyrics.result,
+          })
+          .from(audioLyrics)
+          .where(inArray(audioLyrics.audioFileId, pageIds))
+      : Promise.resolve([]),
+  ]);
+  const lyricsMap = new Map(
+    lyricsRows.map((row) => [row.audioFileId, row.result]),
+  );
+
   return {
     hasNext: rows.length > pageSize,
-    tracks: rows
-      .slice(0, pageSize)
-      .map(({ tidalId, youtubeId, filename, imageFile, ...track }) => ({
-        ...track,
-        displayTitle: track.title || filename,
-        format: track.format || extname(filename).slice(1),
-        source: tidalId ? "TIDAL" : youtubeId ? "YouTube" : "Upload",
-        hasCover: Boolean(imageFile),
-      })),
+    tracks: pageRows.map(
+      ({ tidalId, youtubeId, filename, imageFile, lyrics, ...track }) => {
+        const cachedLyrics = lyricsMap.get(track.id);
+        const variants = (variantMap.get(track.id) ?? []).map((v) => ({
+          profile: v.profile,
+          format: v.format,
+          codec: v.codec,
+          bitrate: v.bitrate,
+          sampleRate: v.sampleRate,
+          size: v.size,
+        }));
+        const hasLyrics =
+          Boolean(lyrics) ||
+          (cachedLyrics !== undefined &&
+            cachedLyrics.status !== "unavailable");
+        const lyricsSource =
+          cachedLyrics && cachedLyrics.status !== "unavailable"
+            ? cachedLyrics.source
+            : lyrics
+              ? "embedded"
+              : null;
+        const lyricsStatus =
+          cachedLyrics && cachedLyrics.status !== "unavailable"
+            ? cachedLyrics.status
+            : lyrics
+              ? "embedded"
+              : null;
+        return {
+          ...track,
+          displayTitle: track.title || filename,
+          format: track.format || extname(filename).slice(1),
+          source: tidalId ? "TIDAL" : youtubeId ? "YouTube" : "Upload",
+          hasCover: Boolean(imageFile),
+          variants,
+          hasLyrics,
+          lyricsSource,
+          lyricsStatus,
+        };
+      },
+    ),
   };
 }
 
@@ -128,14 +180,18 @@ export async function editTrack(
 }
 
 export async function removeTrack(id: string) {
-  return db.transaction(async (tx) => {
+  const deletedVariants = await db.transaction(async (tx) => {
     const deletedAt = new Date();
     const [removed] = await tx
       .update(audioFiles)
       .set({ deletedAt })
       .where(and(eq(audioFiles.id, id), isNull(audioFiles.deletedAt)))
       .returning({ id: audioFiles.id });
-    if (!removed) return false;
+    if (!removed) return null;
+    const variants = await tx
+      .delete(audioVariants)
+      .where(eq(audioVariants.audioFileId, id))
+      .returning({ filename: audioVariants.filename });
     await tx
       .update(audioFileUsers)
       .set({ deletedAt })
@@ -162,18 +218,51 @@ export async function removeTrack(id: string) {
           ]),
         );
     }
-    return true;
+    return variants;
   });
+  if (!deletedVariants) return false;
+  for (const variant of deletedVariants) {
+    await Storage.delete(variant.filename).catch(() => {});
+  }
+  return true;
 }
 
 export async function previewTrack(
   id: string,
   range: string | null,
   download = false,
+  format?: string,
 ) {
   const file = await AudioRepository.findById(id);
-  const metadata = file && (await Storage.getMetadata(file.filename));
-  if (!file || !metadata)
+  if (!file) return new Response("Track unavailable", { status: 404 });
+
+  let targetFilename = file.filename;
+  const reqFormat = format?.trim().toLowerCase().replace(/^\./, "");
+  if (reqFormat && reqFormat !== "original") {
+    const normalizedReq = reqFormat === "m4a" ? "aac" : reqFormat;
+    const variant =
+      (await AudioRepository.findVariant(id, reqFormat)) ??
+      (normalizedReq !== reqFormat
+        ? await AudioRepository.findVariant(id, normalizedReq)
+        : undefined);
+    if (variant) {
+      targetFilename = variant.filename;
+    } else {
+      const primaryFormat =
+        file.format?.trim().toLowerCase() ||
+        extname(file.filename).replace(/^\./, "").toLowerCase();
+      const normalizedPrimary = primaryFormat === "m4a" ? "aac" : primaryFormat;
+      if (
+        normalizedReq !== normalizedPrimary &&
+        reqFormat !== extname(file.filename).replace(/^\./, "").toLowerCase()
+      ) {
+        return new Response("Format unavailable", { status: 404 });
+      }
+    }
+  }
+
+  const metadata = await Storage.getMetadata(targetFilename);
+  if (!metadata)
     return new Response("Track unavailable", { status: 404 });
 
   const { size, contentType } = metadata;
@@ -185,7 +274,7 @@ export async function previewTrack(
     "X-Content-Type-Options": "nosniff",
   });
   if (download) {
-    const filename = encodeURIComponent(file.filename).replace(
+    const filename = encodeURIComponent(targetFilename).replace(
       /['()]/g,
       (character) => `%${character.charCodeAt(0).toString(16)}`,
     );
@@ -195,7 +284,7 @@ export async function previewTrack(
     );
   }
   if (!range) {
-    const { stream } = await Storage.getStream(file.filename);
+    const { stream } = await Storage.getStream(targetFilename);
     headers.set("Content-Length", String(size));
     return new Response(stream as unknown as ReadableStream, { headers });
   }
@@ -211,7 +300,7 @@ export async function previewTrack(
     return new Response(null, { status: 416, headers });
   }
 
-  const { stream } = await Storage.getStream(file.filename, { start, end });
+  const { stream } = await Storage.getStream(targetFilename, { start, end });
   headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
   headers.set("Content-Length", String(end - start + 1));
   return new Response(stream as unknown as ReadableStream, {

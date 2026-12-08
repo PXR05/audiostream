@@ -76,6 +76,36 @@ export const audioFiles = pgTable(
 export type AudioFile = typeof audioFiles.$inferSelect;
 export type NewAudioFile = typeof audioFiles.$inferInsert;
 
+export const audioVariants = pgTable(
+  "audio_variants",
+  {
+    id: text("id").primaryKey(),
+    audioFileId: text("audio_file_id")
+      .notNull()
+      .references(() => audioFiles.id, { onDelete: "cascade" }),
+    profile: text("profile").notNull(),
+    format: text("format").notNull(),
+    codec: text("codec"),
+    filename: text("filename").notNull().unique(),
+    size: integer("size").notNull(),
+    bitrate: real("bitrate"),
+    sampleRate: integer("sample_rate"),
+    bitDepth: integer("bit_depth").default(0).notNull(),
+    channels: integer("channels"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("audio_variants_file_profile_idx").on(
+      table.audioFileId,
+      table.profile,
+    ),
+    index("audio_variants_audio_file_idx").on(table.audioFileId),
+  ],
+);
+
+export type AudioVariant = typeof audioVariants.$inferSelect;
+export type NewAudioVariant = typeof audioVariants.$inferInsert;
+
 export const audioLyrics = pgTable("audio_lyrics", {
   audioFileId: text("audio_file_id")
     .primaryKey()

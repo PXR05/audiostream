@@ -224,7 +224,12 @@ export abstract class AudioService {
       album,
       genre,
     });
-    const files = dbFiles.map((f) => AudioRepository.toAudioModel(f));
+    const variantMap = await AudioRepository.findVariantsByAudioIds(
+      dbFiles.map((f) => f.id),
+    );
+    const files = dbFiles.map((f) =>
+      AudioRepository.toAudioModel(f, { variants: variantMap.get(f.id) }),
+    );
     const totalPages = Math.ceil(total / limit);
     return {
       files,
@@ -334,7 +339,43 @@ export abstract class AudioService {
   ): Promise<AudioModel.audioFile> {
     const dbFile = await AudioRepository.findById(id, userId);
     if (!dbFile) throw status(404, "Audio file not found");
-    return AudioRepository.toAudioModel(dbFile, { includeLyrics: true });
+    const variants = await AudioRepository.findVariantsByAudioId(id);
+    return AudioRepository.toAudioModel(dbFile, {
+      includeLyrics: true,
+      variants,
+    });
+  }
+
+  static async getAudioVariants(
+    id: string,
+    userId: string,
+  ): Promise<AudioModel.audioVariantsResponse> {
+    const file = await this.getAudioById(id, userId);
+    const primaryFormat =
+      file.metadata?.format?.trim().toLowerCase() ||
+      extname(file.filename).replace(/^\./, "").toLowerCase() ||
+      undefined;
+    const variants = file.variants ?? [];
+    const availableFormats = [
+      ...new Set([
+        ...(primaryFormat ? [primaryFormat] : []),
+        ...variants.map((v) => v.profile.trim().toLowerCase()),
+      ]),
+    ];
+    return {
+      original: {
+        format: primaryFormat,
+        codec: file.metadata?.codec,
+        filename: file.filename,
+        size: file.size,
+        bitrate: file.metadata?.bitrate,
+        sampleRate: file.metadata?.sampleRate,
+        bitDepth: file.metadata?.bitDepth,
+        channels: file.metadata?.channels,
+      },
+      variants,
+      availableFormats,
+    };
   }
 
   static async deleteAudio(
@@ -367,6 +408,10 @@ export abstract class AudioService {
     }
 
     await this.getAudioById(id, userId);
+    const variants = await AudioRepository.deleteVariantsByAudioId(id);
+    for (const variant of variants) {
+      await Storage.delete(variant.filename).catch(() => {});
+    }
     await AudioRepository.softDelete(id, deletedAt);
     await AudioFileUserRepository.softDeleteByAudioFileId(id, deletedAt);
     await PlaylistRepository.softDeleteItemsByAudio(id, deletedAt);
@@ -377,15 +422,50 @@ export abstract class AudioService {
   static async getAudioStreamInfo(
     id: string,
     userId: string,
+    format?: string,
   ): Promise<{
     file: AudioModel.audioFile;
+    streamFilename: string;
     size: number;
     contentType: string;
   }> {
     const file = await this.getAudioById(id, userId);
-    const metadata = await Storage.getMetadata(file.filename);
+    let streamFilename = file.filename;
+    const requestedFormat = format?.trim().toLowerCase().replace(/^\./, "");
+
+    if (requestedFormat && requestedFormat !== "original") {
+      const normalizedReq =
+        requestedFormat === "m4a" ? "aac" : requestedFormat;
+      const variant =
+        (await AudioRepository.findVariant(id, requestedFormat)) ??
+        (normalizedReq !== requestedFormat
+          ? await AudioRepository.findVariant(id, normalizedReq)
+          : undefined);
+      if (variant) {
+        streamFilename = variant.filename;
+      } else {
+        const primaryFormat =
+          file.metadata?.format?.trim().toLowerCase() ||
+          extname(file.filename).replace(/^\./, "").toLowerCase();
+        const normalizedPrimary = primaryFormat === "m4a" ? "aac" : primaryFormat;
+        if (
+          normalizedReq !== normalizedPrimary &&
+          requestedFormat !==
+            extname(file.filename).replace(/^\./, "").toLowerCase()
+        ) {
+          throw status(404, `Format '${requestedFormat}' not available for this track`);
+        }
+      }
+    }
+
+    const metadata = await Storage.getMetadata(streamFilename);
     if (!metadata) throw status(404, "File not found in storage");
-    return { file, size: metadata.size, contentType: metadata.contentType };
+    return {
+      file,
+      streamFilename,
+      size: metadata.size,
+      contentType: metadata.contentType,
+    };
   }
 
   static async getImageData(
@@ -424,7 +504,12 @@ export abstract class AudioService {
       limit,
       userId,
     });
-    const files = dbFiles.map((f) => AudioRepository.toAudioModel(f));
+    const variantMap = await AudioRepository.findVariantsByAudioIds(
+      dbFiles.map((f) => f.id),
+    );
+    const files = dbFiles.map((f) =>
+      AudioRepository.toAudioModel(f, { variants: variantMap.get(f.id) }),
+    );
     const totalPages = Math.ceil(total / limit);
     return {
       files,
@@ -478,9 +563,13 @@ export abstract class AudioService {
     }
     const total = shuffledFiles.length;
     const offset = (page - 1) * limit;
-    const files = shuffledFiles
-      .slice(offset, offset + limit)
-      .map((f) => AudioRepository.toAudioModel(f));
+    const pageRows = shuffledFiles.slice(offset, offset + limit);
+    const variantMap = await AudioRepository.findVariantsByAudioIds(
+      pageRows.map((f) => f.id),
+    );
+    const files = pageRows.map((f) =>
+      AudioRepository.toAudioModel(f, { variants: variantMap.get(f.id) }),
+    );
     const totalPages = Math.ceil(total / limit);
     return {
       files,

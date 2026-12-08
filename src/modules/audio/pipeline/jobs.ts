@@ -1,9 +1,10 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { existsSync, unlinkSync } from "fs";
 import { join } from "path";
 import { db } from "../../../db";
 import { AudioRepository, RadioRepository } from "../../../db/repositories";
 import {
+  audioFiles,
   audioProcessingJobs,
   type AudioFile,
   type AudioProcessingJob,
@@ -11,8 +12,12 @@ import {
 import { TEMP_DIR } from "../../../utils/helpers";
 import { logger } from "../../../utils/logger";
 import { getActiveRadioModel, getRadioTuning } from "../../../utils/radio";
+import { isPipelineStageEnabled } from "../../../utils/settings";
 import { Storage } from "../../../utils/storage";
 import { RadioService } from "../../radio/service";
+import { loudnessNormalizeStage } from "./loudness";
+import { lyricsFetchStage } from "./lyrics";
+import { transcodeStage } from "./transcode";
 
 export interface PostProcessContext {
   audioId: string;
@@ -22,6 +27,8 @@ export interface PostProcessContext {
 
 export interface PostProcessStage {
   name: string;
+  label?: string;
+  description?: string;
   enabled?: () => boolean;
   maxAttempts?: number;
   staleAfterMs?: number;
@@ -260,14 +267,84 @@ export const jobStore = {
       .delete(audioProcessingJobs)
       .where(eq(audioProcessingJobs.stage, stage));
   },
+
+  async getRecentJobs(stage: string, limit = 10) {
+    const rows = await db
+      .select({
+        id: audioProcessingJobs.id,
+        audioFileId: audioProcessingJobs.audioFileId,
+        title: audioFiles.title,
+        filename: audioFiles.filename,
+        status: audioProcessingJobs.status,
+        attempts: audioProcessingJobs.attempts,
+        maxAttempts: audioProcessingJobs.maxAttempts,
+        lastError: audioProcessingJobs.lastError,
+        updatedAt: audioProcessingJobs.updatedAt,
+      })
+      .from(audioProcessingJobs)
+      .leftJoin(audioFiles, eq(audioProcessingJobs.audioFileId, audioFiles.id))
+      .where(eq(audioProcessingJobs.stage, stage))
+      .orderBy(
+        sql`case ${audioProcessingJobs.status}
+          when 'running' then 0
+          when 'failed' then 1
+          when 'pending' then 2
+          else 3
+        end`,
+        desc(audioProcessingJobs.updatedAt),
+      )
+      .limit(limit);
+    return rows;
+  },
 };
 
 const stages = new Map<string, PostProcessStage>();
 const draining = new Set<string>();
 const timers = new Map<string, Timer>();
+const trackLocks = new Map<string, Promise<void>>();
+
+export async function withTrackLock<T>(
+  audioId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const prev = trackLocks.get(audioId) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.then(() => current);
+  trackLocks.set(audioId, tail);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (trackLocks.get(audioId) === tail) {
+      trackLocks.delete(audioId);
+    }
+  }
+}
 
 export function registerStage(stage: PostProcessStage): void {
   stages.set(stage.name, stage);
+}
+
+export function getStage(name: string): PostProcessStage | undefined {
+  return stages.get(name);
+}
+
+export function listStages(): Array<{
+  name: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+}> {
+  return Array.from(stages.values()).map((stage) => ({
+    name: stage.name,
+    label: stage.label ?? stage.name,
+    description: stage.description ?? "",
+    enabled: stage.enabled ? stage.enabled() : true,
+  }));
 }
 
 export function clearStages(): void {
@@ -306,27 +383,29 @@ export async function drainStage(stage: PostProcessStage): Promise<void> {
       const job = await jobStore.claimNext(stage.name, stage.staleAfterMs);
       if (!job) break;
       try {
-        const track = await AudioRepository.findById(job.audioFileId);
-        if (!track) {
-          await jobStore.complete(job.id);
-          continue;
-        }
-        await stage.run({
-          audioId: track.id,
-          track,
-          async withLocalFile<T>(fn: (filePath: string) => Promise<T>): Promise<T> {
-            const tempPath = join(TEMP_DIR, `post_${stage.name}_${track.id}_${track.filename}`);
-            try {
-              await Bun.write(tempPath, await Storage.download(track.filename));
-              return await fn(tempPath);
-            } finally {
-              if (existsSync(tempPath)) {
-                try { unlinkSync(tempPath); } catch {}
+        await withTrackLock(job.audioFileId, async () => {
+          const track = await AudioRepository.findById(job.audioFileId);
+          if (!track) {
+            await jobStore.complete(job.id);
+            return;
+          }
+          await stage.run({
+            audioId: track.id,
+            track,
+            async withLocalFile<T>(fn: (filePath: string) => Promise<T>): Promise<T> {
+              const tempPath = join(TEMP_DIR, `post_${stage.name}_${track.id}_${track.filename}`);
+              try {
+                await Bun.write(tempPath, await Storage.download(track.filename));
+                return await fn(tempPath);
+              } finally {
+                if (existsSync(tempPath)) {
+                  try { unlinkSync(tempPath); } catch {}
+                }
               }
-            }
-          },
+            },
+          });
+          await jobStore.complete(job.id);
         });
-        await jobStore.complete(job.id);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         logger.warn(
@@ -382,7 +461,10 @@ export function restartPostProcessing(): void {
 
 export const radioIndexStage: PostProcessStage = {
   name: "radio_index",
-  enabled: () => getRadioTuning().autoIndex,
+  label: "Song Radio & genre indexing",
+  description:
+    "Analyze audio with an ONNX model for Song Radio recommendations and genre tags.",
+  enabled: () => isPipelineStageEnabled("radio_index"),
   maxAttempts: 3,
   async findUnprocessed(limit, excludeIds) {
     const spec = getActiveRadioModel();
@@ -400,5 +482,8 @@ export const radioIndexStage: PostProcessStage = {
 };
 
 export function registerDefaultStages(): void {
+  registerStage(transcodeStage);
+  registerStage(loudnessNormalizeStage);
+  registerStage(lyricsFetchStage);
   registerStage(radioIndexStage);
 }

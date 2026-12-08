@@ -8,6 +8,10 @@ import { extractEffnetGenres } from "../../../../utils/radio";
 import {
   clearSettingsCache,
   getServerSettings,
+  getTranscodeTargetProfile,
+  isPipelineStageEnabled,
+  normalizeTranscodeTarget,
+  parseLyricsProviders,
   setCachedSettingForTest,
 } from "../../../../utils/settings";
 import {
@@ -20,8 +24,12 @@ import {
   drainStage,
   enqueueTrack,
   jobStore,
+  listStages,
+  radioIndexStage,
   registerStage,
 } from "../jobs";
+import { computeReplayGain, parseLoudnormStats } from "../loudness";
+import { buildTranscodeFfmpegArgs, shouldTranscodeTarget } from "../transcode";
 
 function makeAudioFile(overrides: Partial<AudioFile> = {}): AudioFile {
   return {
@@ -211,11 +219,87 @@ describe("pipeline/jobs", () => {
     expect(completed).toEqual(["job_1"]);
     expect(failed).toEqual([{ id: "job_2", error: "lyrics provider timeout" }]);
   });
+
+  it("radioIndexStage is disabled by default even with a radio model set, and runs when enabled", async () => {
+    clearSettingsCache();
+    setCachedSettingForTest("radioModel", "effnet");
+    expect(radioIndexStage.enabled?.()).toBe(false);
+
+    const enqueued: Array<{ audioId: string; stage: string }> = [];
+    spies.push(
+      spyOn(jobStore, "enqueue").mockImplementation(async (audioId, stage) => {
+        enqueued.push({ audioId, stage });
+      }),
+      spyOn(jobStore, "claimNext").mockResolvedValue(null),
+    );
+
+    registerStage(radioIndexStage);
+    await enqueueTrack("track_off");
+    expect(enqueued).toEqual([]);
+    expect(listStages()).toEqual([
+      {
+        name: "radio_index",
+        label: "Song Radio & genre indexing",
+        description:
+          "Analyze audio with an ONNX model for Song Radio recommendations and genre tags.",
+        enabled: false,
+      },
+    ]);
+
+    setCachedSettingForTest("pipelineEnabledStages", "radio_index");
+    expect(radioIndexStage.enabled?.()).toBe(true);
+    await enqueueTrack("track_on");
+    expect(enqueued).toEqual([{ audioId: "track_on", stage: "radio_index" }]);
+    clearSettingsCache();
+  });
 });
 
 describe("utils/settings", () => {
   afterEach(() => {
     clearSettingsCache();
+  });
+
+  it("disables pipeline stages by default and supports opt-in and legacy radioAutoIndex", () => {
+    const prevStages = process.env.PIPELINE_ENABLED_STAGES;
+    const prevAuto = process.env.RADIO_AUTO_INDEX;
+    delete process.env.PIPELINE_ENABLED_STAGES;
+    delete process.env.RADIO_AUTO_INDEX;
+    try {
+      expect(getServerSettings().pipelineEnabledStages).toEqual([]);
+      expect(getServerSettings().radioAutoIndex).toBe(false);
+      expect(isPipelineStageEnabled("radio_index")).toBe(false);
+
+      setCachedSettingForTest("radioAutoIndex", "true");
+      expect(getServerSettings().pipelineEnabledStages).toEqual(["radio_index"]);
+      expect(getServerSettings().radioAutoIndex).toBe(true);
+      expect(isPipelineStageEnabled("radio_index")).toBe(true);
+
+      setCachedSettingForTest("pipelineEnabledStages", "");
+      expect(getServerSettings().pipelineEnabledStages).toEqual([]);
+      expect(getServerSettings().radioAutoIndex).toBe(false);
+      expect(isPipelineStageEnabled("radio_index")).toBe(false);
+
+      setCachedSettingForTest(
+        "pipelineEnabledStages",
+        "transcode, loudness_normalize, lyrics_fetch, radio_index, unknown_stage, radio_index",
+      );
+      expect(getServerSettings().pipelineEnabledStages).toEqual([
+        "transcode",
+        "loudness_normalize",
+        "lyrics_fetch",
+        "radio_index",
+      ]);
+      expect(getServerSettings().radioAutoIndex).toBe(true);
+      expect(isPipelineStageEnabled("transcode")).toBe(true);
+      expect(isPipelineStageEnabled("loudness_normalize")).toBe(true);
+      expect(isPipelineStageEnabled("lyrics_fetch")).toBe(true);
+      expect(isPipelineStageEnabled("radio_index")).toBe(true);
+    } finally {
+      if (prevStages === undefined) delete process.env.PIPELINE_ENABLED_STAGES;
+      else process.env.PIPELINE_ENABLED_STAGES = prevStages;
+      if (prevAuto === undefined) delete process.env.RADIO_AUTO_INDEX;
+      else process.env.RADIO_AUTO_INDEX = prevAuto;
+    }
   });
 
   it("reads defaults and allows DB cache overrides over env", () => {
@@ -237,5 +321,208 @@ describe("utils/settings", () => {
       if (prevSlice === undefined) delete process.env.RADIO_SLICE_SECONDS;
       else process.env.RADIO_SLICE_SECONDS = prevSlice;
     }
+  });
+
+  it("normalizes transcode targets per format and parses ordered lyrics providers", () => {
+    expect(
+      normalizeTranscodeTarget({ format: "flac", bitrateKbps: 128, compressionLevel: 7 }),
+    ).toEqual({
+      format: "flac",
+      qualityMode: "lossless",
+      compressionLevel: 7,
+      sampleRate: 0,
+    });
+    expect(
+      normalizeTranscodeTarget({ format: "mp3", qualityMode: "vbr", vbrQuality: 2 }),
+    ).toEqual({
+      format: "mp3",
+      qualityMode: "vbr",
+      vbrQuality: 2,
+      sampleRate: 0,
+    });
+    expect(parseLyricsProviders(undefined)).toEqual([
+      "lrc-red",
+      "betterlyrics",
+      "lrclib",
+    ]);
+    expect(parseLyricsProviders("")).toEqual([]);
+    expect(parseLyricsProviders("lrclib, lrc-red, unknown, lrclib")).toEqual([
+      "lrclib",
+      "lrc-red",
+    ]);
+
+    setCachedSettingForTest(
+      "transcodeTargets",
+      JSON.stringify([
+        { format: "opus", qualityMode: "bitrate", bitrateKbps: 160, sampleRate: 48000 },
+        { format: "opus", qualityMode: "bitrate", bitrateKbps: 64, sampleRate: 0 },
+        { format: "mp3", qualityMode: "vbr", vbrQuality: 0, sampleRate: 0 },
+      ]),
+    );
+    expect(getServerSettings().transcodeTargets).toEqual([
+      { format: "opus", qualityMode: "bitrate", bitrateKbps: 160, sampleRate: 48000 },
+      { format: "opus", qualityMode: "bitrate", bitrateKbps: 64, sampleRate: 0 },
+      { format: "mp3", qualityMode: "vbr", vbrQuality: 0, sampleRate: 0 },
+    ]);
+    expect(
+      getTranscodeTargetProfile({
+        format: "opus",
+        qualityMode: "bitrate",
+        bitrateKbps: 160,
+        sampleRate: 48000,
+      }),
+    ).toBe("opus-160k-48000hz");
+    expect(
+      getTranscodeTargetProfile({
+        format: "mp3",
+        qualityMode: "vbr",
+        vbrQuality: 2,
+        sampleRate: 0,
+      }),
+    ).toBe("mp3-v2");
+  });
+});
+
+describe("pipeline/transcode", () => {
+  const baseRule = {
+    mode: "variant" as const,
+    rule: "lossless_only" as const,
+    minBitrateKbps: 320,
+    sourceFormats: "flac, wav",
+  };
+  const opusTarget = {
+    format: "opus" as const,
+    qualityMode: "bitrate" as const,
+    bitrateKbps: 128,
+    sampleRate: 0,
+  };
+  const flacTarget = {
+    format: "flac" as const,
+    qualityMode: "lossless" as const,
+    compressionLevel: 5,
+    sampleRate: 0,
+  };
+
+  it("evaluates transcode rules, skips existing profiles, allows same-format bitrate reduction, and blocks lossy-to-lossless", () => {
+    expect(
+      shouldTranscodeTarget(
+        { format: "FLAC", filename: "a.flac", lossless: true, bitrate: 1000000, sampleRate: 44100 },
+        opusTarget,
+        baseRule,
+      ),
+    ).toBe(true);
+    expect(
+      shouldTranscodeTarget(
+        { format: "FLAC", filename: "a.flac", lossless: true, bitrate: 1000000, sampleRate: 44100 },
+        opusTarget,
+        baseRule,
+        ["opus-128k"],
+      ),
+    ).toBe(false);
+    expect(
+      shouldTranscodeTarget(
+        { format: "FLAC", filename: "a.flac", lossless: true, bitrate: 1000000, sampleRate: 44100 },
+        { ...opusTarget, bitrateKbps: 64 },
+        baseRule,
+        ["opus-128k"],
+      ),
+    ).toBe(true);
+    expect(
+      shouldTranscodeTarget(
+        { format: "MP3", filename: "a.mp3", lossless: false, bitrate: 320000, sampleRate: 44100 },
+        { format: "mp3", qualityMode: "bitrate", bitrateKbps: 128, sampleRate: 0 },
+        { ...baseRule, rule: "above_bitrate", minBitrateKbps: 256 },
+      ),
+    ).toBe(true);
+    expect(
+      shouldTranscodeTarget(
+        { format: "MP3", filename: "a.mp3", lossless: false, bitrate: 320000, sampleRate: 44100 },
+        flacTarget,
+        { ...baseRule, rule: "all" },
+      ),
+    ).toBe(false);
+    expect(
+      shouldTranscodeTarget(
+        { format: "MP3", filename: "a.mp3", lossless: false, bitrate: 320000, sampleRate: 44100 },
+        opusTarget,
+        { ...baseRule, rule: "above_bitrate", minBitrateKbps: 256 },
+      ),
+    ).toBe(true);
+    expect(
+      shouldTranscodeTarget(
+        { format: "WAV", filename: "a.wav", lossless: true, bitrate: 1411000, sampleRate: 44100 },
+        opusTarget,
+        { ...baseRule, rule: "source_formats", sourceFormats: "flac, wav" },
+      ),
+    ).toBe(true);
+  });
+
+  it("builds ffmpeg args for Opus bitrate, MP3 VBR, AAC VBR, and FLAC compression", () => {
+    const opusArgs = buildTranscodeFfmpegArgs(
+      "/tmp/in.flac",
+      "/tmp/out.opus",
+      { ...opusTarget, sampleRate: 48000 },
+      true,
+    );
+    expect(opusArgs).toContain("libopus");
+    expect(opusArgs).toContain("128k");
+    expect(opusArgs).toContain("48000");
+
+    const mp3VbrArgs = buildTranscodeFfmpegArgs(
+      "/tmp/in.flac",
+      "/tmp/out.mp3",
+      { format: "mp3", qualityMode: "vbr", vbrQuality: 2, sampleRate: 0 },
+      true,
+    );
+    expect(mp3VbrArgs).toContain("libmp3lame");
+    expect(mp3VbrArgs).toContain("-q:a");
+    expect(mp3VbrArgs).toContain("2");
+    expect(mp3VbrArgs).not.toContain("-b:a");
+
+    const aacVbrArgs = buildTranscodeFfmpegArgs(
+      "/tmp/in.flac",
+      "/tmp/out.m4a",
+      { format: "aac", qualityMode: "vbr", vbrQuality: 4, sampleRate: 0 },
+      true,
+    );
+    expect(aacVbrArgs).toContain("aac");
+    expect(aacVbrArgs).toContain("-q:a");
+    expect(aacVbrArgs).toContain("4");
+
+    const flacArgs = buildTranscodeFfmpegArgs(
+      "/tmp/in.wav",
+      "/tmp/out.flac",
+      { ...flacTarget, compressionLevel: 8 },
+      false,
+    );
+    expect(flacArgs).toContain("flac");
+    expect(flacArgs).toContain("-compression_level");
+    expect(flacArgs).toContain("8");
+    expect(flacArgs).not.toContain("-b:a");
+    expect(flacArgs).toContain("-vn");
+  });
+});
+
+describe("pipeline/loudness", () => {
+  it("parses ffmpeg loudnorm JSON output and computes ReplayGain", () => {
+    const sampleStderr = `
+[Parsed_loudnorm_0 @ 0x123] {
+  "input_i" : "-9.50",
+  "input_tp" : "-0.20",
+  "input_lra" : "6.40",
+  "input_thresh" : "-19.80",
+  "target_offset" : "-4.50"
+}`;
+    const parsed = parseLoudnormStats(sampleStderr);
+    expect(parsed).toEqual({
+      inputI: -9.5,
+      inputTp: -0.2,
+      inputLra: 6.4,
+      inputThresh: -19.8,
+      targetOffset: -4.5,
+    });
+    const rg = computeReplayGain(-9.5, -0.2, -14);
+    expect(rg.trackGain).toBe(-4.5);
+    expect(rg.trackPeak).toBeCloseTo(0.977237, 4);
   });
 });

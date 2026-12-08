@@ -18,9 +18,7 @@
         <nav class="header-nav" aria-label="Dashboard sections">
           <a href="/admin" data-nav="overview">Overview</a>
           <a href="/admin/library" data-nav="library">Library</a>
-          <a href="/admin/imports" data-nav="imports">Imports</a>
-          <a href="/admin/playlists" data-nav="playlists">Playlists</a>
-          <a href="/admin/users" data-nav="users">Users</a>
+          <a href="/admin/pipeline" data-nav="pipeline">Pipeline</a>
           <a href="/admin/system" data-nav="system">System</a>
         </nav>
         <button
@@ -48,8 +46,7 @@
       >
         <h1 id="setup-title">Welcome to AudioStream</h1>
         <p class="muted">
-          Create your administrator account, then optionally configure extra
-          features or skip straight to the dashboard.
+          Create your admin account, then optionally configure extra features.
         </p>
         <div class="setup-steps-bar">
           <span id="setup-step-label" class="muted" aria-live="polite"
@@ -64,7 +61,7 @@
         </div>
 
         <form id="setup-form" class="stack">
-          <div class="stack" data-setup-step="1">
+          <div class="stack" data-setup-step="account">
             <h2 tabindex="-1">Admin account</h2>
             <div class="field">
               <label for="setup-username">Admin username</label>
@@ -118,7 +115,7 @@
             </div>
           </div>
 
-          <div class="stack" data-setup-step="2" hidden>
+          <div class="stack" data-setup-step="connection" hidden>
             <h2 tabindex="-1">Connection &amp; limits (optional)</h2>
             <div class="field">
               <label for="setup-cors">Allowed CORS origins</label>
@@ -187,8 +184,245 @@
             </div>
           </div>
 
-          <div class="stack" data-setup-step="3" hidden>
-            <h2 tabindex="-1">Song Radio &amp; genre analysis (optional)</h2>
+          <div class="stack" data-setup-step="pipeline" hidden>
+            <h2 tabindex="-1">Processing pipeline (optional)</h2>
+            <p class="muted">
+              Select post-ingest steps to enable; only enabled steps are
+              configured next.
+            </p>
+            <div class="pipeline-stage-list">
+              <label class="pipeline-stage-option" for="setup-stage-transcode">
+                <input
+                  id="setup-stage-transcode"
+                  name="pipelineStages"
+                  type="checkbox"
+                  value="transcode"
+                />
+                <span class="pipeline-stage-copy">
+                  <strong>Format transcode</strong>
+                  <span class="muted"
+                    >Convert tracks to another format as variants or in-place
+                    replacements.</span
+                  >
+                </span>
+              </label>
+              <label
+                class="pipeline-stage-option"
+                for="setup-stage-loudness_normalize"
+              >
+                <input
+                  id="setup-stage-loudness_normalize"
+                  name="pipelineStages"
+                  type="checkbox"
+                  value="loudness_normalize"
+                />
+                <span class="pipeline-stage-copy">
+                  <strong>Loudness normalization</strong>
+                  <span class="muted"
+                    >Normalize track volume with ReplayGain tags or FFmpeg
+                    loudnorm.</span
+                  >
+                </span>
+              </label>
+              <label
+                class="pipeline-stage-option"
+                for="setup-stage-lyrics_fetch"
+              >
+                <input
+                  id="setup-stage-lyrics_fetch"
+                  name="pipelineStages"
+                  type="checkbox"
+                  value="lyrics_fetch"
+                />
+                <span class="pipeline-stage-copy">
+                  <strong>Lyrics search &amp; embed</strong>
+                  <span class="muted"
+                    >Fetch synced lyrics and embed in files.</span
+                  >
+                </span>
+              </label>
+              <label class="pipeline-stage-option" for="setup-stage-radio_index">
+                <input
+                  id="setup-stage-radio_index"
+                  name="pipelineStages"
+                  type="checkbox"
+                  value="radio_index"
+                />
+                <span class="pipeline-stage-copy">
+                  <strong>Song Radio &amp; genre indexing</strong>
+                  <span class="muted"
+                    >Analyze audio with ONNX for Song Radio and genre
+                    tags.</span
+                  >
+                </span>
+              </label>
+            </div>
+            <div class="setup-actions">
+              <button type="button" class="button quiet" data-setup-prev>
+                Back
+              </button>
+              <div class="toolbar">
+                <button type="button" class="button secondary" data-setup-skip>
+                  Skip
+                </button>
+                <button type="button" class="button primary" data-setup-next>
+                  Continue
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack" data-setup-step="stage:transcode" hidden>
+            <h2 tabindex="-1">Format transcode</h2>
+            <div class="settings-grid">
+              <div class="field">
+                <label for="setup-transcode-mode">Storage mode</label>
+                <select id="setup-transcode-mode" name="transcodeMode">
+                  <option value="variant">Keep original &amp; add variants</option>
+                  <option value="replace">Replace original file</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="setup-transcode-rule">When to transcode</label>
+                <select id="setup-transcode-rule" name="transcodeRule">
+                  <option value="lossless_only">Lossless sources only</option>
+                  <option value="all">All tracks (except target format)</option>
+                  <option value="above_bitrate">Above bitrate threshold</option>
+                  <option value="source_formats">Specific source formats</option>
+                </select>
+              </div>
+              <div class="field" data-transcode-min-bitrate-row hidden>
+                <label for="setup-transcode-min-bitrate"
+                  >Min bitrate (kbps)</label
+                >
+                <input
+                  id="setup-transcode-min-bitrate"
+                  name="transcodeMinBitrateKbps"
+                  type="number"
+                  min="64"
+                  max="3000"
+                  step="16"
+                  placeholder="320"
+                />
+              </div>
+              <div class="field" data-transcode-sources-row hidden>
+                <label for="setup-transcode-sources">Source formats</label>
+                <input
+                  id="setup-transcode-sources"
+                  name="transcodeSourceFormats"
+                  type="text"
+                  maxlength="256"
+                  placeholder="flac, wav, alac"
+                />
+              </div>
+            </div>
+            <div data-transcode-targets-root></div>
+            <div class="setup-actions">
+              <button type="button" class="button quiet" data-setup-prev>
+                Back
+              </button>
+              <div class="toolbar">
+                <button type="button" class="button secondary" data-setup-skip>
+                  Skip
+                </button>
+                <button type="button" class="button primary" data-setup-next>
+                  Continue
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack" data-setup-step="stage:loudness_normalize" hidden>
+            <h2 tabindex="-1">Loudness normalization</h2>
+            <div class="settings-grid">
+              <div class="field">
+                <label for="setup-loudness-mode">Method</label>
+                <select id="setup-loudness-mode" name="loudnessMode">
+                  <option value="replaygain">ReplayGain tags (lossless)</option>
+                  <option value="loudnorm">FFmpeg loudnorm (re-encode)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="setup-loudness-lufs">Target loudness (LUFS)</label>
+                <input
+                  id="setup-loudness-lufs"
+                  name="loudnessTargetLufs"
+                  type="number"
+                  min="-24"
+                  max="-5"
+                  step="0.5"
+                  placeholder="-14"
+                />
+              </div>
+              <div class="field">
+                <label for="setup-loudness-tp">True peak (dBTP)</label>
+                <input
+                  id="setup-loudness-tp"
+                  name="loudnessTruePeak"
+                  type="number"
+                  min="-6"
+                  max="0"
+                  step="0.5"
+                  placeholder="-1"
+                />
+              </div>
+              <div class="field">
+                <label for="setup-loudness-lra">Loudness range (LRA)</label>
+                <input
+                  id="setup-loudness-lra"
+                  name="loudnessLra"
+                  type="number"
+                  min="1"
+                  max="20"
+                  step="1"
+                  placeholder="11"
+                />
+              </div>
+            </div>
+            <div class="setup-actions">
+              <button type="button" class="button quiet" data-setup-prev>
+                Back
+              </button>
+              <div class="toolbar">
+                <button type="button" class="button secondary" data-setup-skip>
+                  Skip
+                </button>
+                <button type="button" class="button primary" data-setup-next>
+                  Continue
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack" data-setup-step="stage:lyrics_fetch" hidden>
+            <h2 tabindex="-1">Lyrics search &amp; embed</h2>
+            <div data-lyrics-providers-root></div>
+            <label class="checkbox-field" for="setup-lyrics-embed">
+              <input
+                id="setup-lyrics-embed"
+                name="lyricsEmbedInFile"
+                type="checkbox"
+                checked
+              />
+              <span>Embed fetched lyrics into audio files</span>
+            </label>
+            <div class="setup-actions">
+              <button type="button" class="button quiet" data-setup-prev>
+                Back
+              </button>
+              <div class="toolbar">
+                <button type="button" class="button secondary" data-setup-skip>
+                  Skip
+                </button>
+                <button type="button" class="button primary" data-setup-next>
+                  Continue
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack" data-setup-step="stage:radio_index" hidden>
+            <h2 tabindex="-1">Song Radio &amp; genre indexing</h2>
             <div class="settings-grid">
               <div class="field">
                 <label for="setup-radio-model">Model</label>
@@ -211,15 +445,6 @@
                 />
               </div>
             </div>
-            <label class="checkbox-field" for="setup-radio-auto">
-              <input
-                id="setup-radio-auto"
-                name="radioAutoIndex"
-                type="checkbox"
-                checked
-              />
-              <span>Enable Song Radio auto-indexing</span>
-            </label>
             <div class="setup-actions">
               <button type="button" class="button quiet" data-setup-prev>
                 Back
@@ -235,7 +460,7 @@
             </div>
           </div>
 
-          <div class="stack" data-setup-step="4" hidden>
+          <div class="stack" data-setup-step="providers" hidden>
             <h2 tabindex="-1">Providers &amp; lyrics (optional)</h2>
             <div class="field">
               <label for="setup-tidal-proxies">TIDAL proxy list URL</label>
@@ -353,633 +578,1002 @@
           aria-labelledby="overview-title"
         >
           <div class="section-heading">
-            <h2 id="overview-title">Instance totals</h2>
-          </div>
-          <div
-            id="overview-totals"
-            class="health-grid"
-            aria-live="polite"
-          ></div>
-        </section>
-
-        <section
-          class="section"
-          data-page="overview system"
-          id="status"
-          aria-labelledby="status-title"
-        >
-          <div class="section-heading">
-            <h2 id="status-title">Server status</h2>
+            <h2 id="overview-title">Library &amp; activity</h2>
             <div class="status-controls">
-              <time id="status-checked" hidden></time>
+              <span class="muted" id="overview-runtime-strip"></span>
               <button
                 class="button secondary"
-                id="refresh-status"
+                id="refresh-overview"
                 type="button"
               >
                 Refresh
               </button>
             </div>
           </div>
-          <div class="health-grid" id="health-grid" aria-live="polite">
+          <div
+            id="overview-totals"
+            class="kpi-grid"
+            aria-live="polite"
+          ></div>
+
+          <div class="overview-split">
+            <div class="surface-card stack">
+              <div class="section-heading">
+                <h3>Pipeline activity</h3>
+                <a class="button quiet" href="/admin/pipeline">Open Pipeline →</a>
+              </div>
+              <div id="overview-pipeline-list" class="overview-list">
+                <p class="muted">Loading pipeline…</p>
+              </div>
+            </div>
+
+            <div class="surface-card stack">
+              <div class="section-heading">
+                <h3>Recent imports</h3>
+                <a class="button quiet" href="/admin/imports">Open Imports →</a>
+              </div>
+              <ul id="overview-recent-imports" class="record-list"></ul>
+              <p class="muted" id="overview-imports-empty" hidden>No imports yet.</p>
+            </div>
+          </div>
+
+          <div class="section-heading">
+            <h3>Services</h3>
+            <time id="status-checked" class="muted" hidden></time>
+          </div>
+          <div class="health-grid" id="overview-health-grid" aria-live="polite">
             <p class="muted">Checking services…</p>
           </div>
         </section>
 
         <section
           class="section"
-          data-page="imports"
-          id="imports"
-          aria-labelledby="imports-title"
+          data-page="library"
+          id="library-section"
+          aria-label="Library management"
         >
-          <div class="section-heading">
-            <h2 id="imports-title">New import</h2>
-          </div>
           <div class="composer-panel">
             <div
               class="tablist"
               role="tablist"
-              aria-label="Import method"
-              data-tabs="imports"
+              aria-label="Library sections"
+              data-tabs="library"
             >
               <button
                 type="button"
                 role="tab"
-                id="tab-import-link"
+                id="tab-library-tracks"
                 aria-selected="true"
-                data-tab-target="panel-import-link"
+                data-tab-target="panel-library-tracks"
               >
-                Paste link
+                Tracks
               </button>
               <button
                 type="button"
                 role="tab"
-                id="tab-import-upload"
+                id="tab-library-imports"
                 aria-selected="false"
                 tabindex="-1"
-                data-tab-target="panel-import-upload"
+                data-tab-target="panel-library-imports"
               >
-                Upload files
+                Imports
               </button>
               <button
                 type="button"
                 role="tab"
-                id="tab-import-search"
+                id="tab-library-playlists"
                 aria-selected="false"
                 tabindex="-1"
-                data-tab-target="panel-import-search"
+                data-tab-target="panel-library-playlists"
               >
-                Search provider
+                Playlists
               </button>
             </div>
+
             <div
               role="tabpanel"
-              id="panel-import-link"
-              aria-labelledby="tab-import-link"
+              id="panel-library-tracks"
+              aria-labelledby="tab-library-tracks"
               class="tab-panel"
             >
-              <div class="tab-panel-inner">
-                <form id="link-form" class="link-form">
-                  <label
-                    >Source
-                    <select name="source">
+              <div class="tab-panel-inner stack" id="library">
+                <div class="section-heading library-heading">
+                  <h2 id="library-title">Tracks</h2>
+                  <form id="search-form" class="search-form" role="search">
+                    <label class="sr-only" for="track-query"
+                      >Search tracks by title, artist or album</label
+                    >
+                    <input
+                      type="search"
+                      id="track-query"
+                      name="query"
+                      placeholder="Search title, artist or album"
+                      title="Press / to search"
+                      maxlength="200"
+                    />
+                    <label class="sr-only" for="track-source">Source</label>
+                    <select id="track-source" name="source">
+                      <option value="">All sources</option>
                       <option value="youtube">YouTube</option>
                       <option value="tidal">TIDAL</option>
+                      <option value="file">Upload</option>
                     </select>
-                  </label>
-                  <label
-                    >Track, album or playlist link
-                    <input
-                      type="url"
-                      name="url"
-                      placeholder="Paste a YouTube or TIDAL URL"
-                      maxlength="2048"
-                      required
-                  /></label>
-                  <button class="button primary">Start import</button>
-                </form>
-                <p class="hint muted">
-                  Source auto-detects when you paste a YouTube or TIDAL link.
-                </p>
-              </div>
-            </div>
-            <div
-              role="tabpanel"
-              id="panel-import-upload"
-              aria-labelledby="tab-import-upload"
-              class="tab-panel"
-              hidden
-            >
-              <div class="tab-panel-inner">
-                <div class="dropzone" id="import-dropzone">
-                  <p class="dropzone-title">Drop audio files or folders here</p>
-                  <p class="muted dropzone-formats">
-                    MP3 · FLAC · WAV · OPUS · M4A · AAC · OGG
-                  </p>
-                  <button
-                    class="button primary"
-                    id="upload-button"
-                    type="button"
-                  >
-                    Choose audio files
-                  </button>
-                </div>
-                <form id="folder-import-form" class="folder-import stack">
-                  <h3>Import folders as playlists</h3>
-                  <div class="toolbar">
-                    <button
-                      class="button secondary"
-                      id="folder-choose-button"
-                      type="button"
-                    >
-                      Add folder
-                    </button>
+                    <label class="sr-only" for="track-sort">Order tracks by</label>
+                    <select id="track-sort" name="sort">
+                      <option value="recent">Newest first</option>
+                      <option value="title">Title</option>
+                      <option value="artist">Artist</option>
+                      <option value="duration">Longest first</option>
+                    </select>
+                    <button class="button secondary">Search</button>
                     <button
                       class="button quiet"
-                      id="folder-clear-button"
+                      id="clear-filters"
                       type="button"
                       hidden
                     >
-                      Clear all
+                      Clear
                     </button>
-                    <span id="folder-selection-summary" class="muted"
-                      >No folders added</span
-                    >
+                  </form>
+                </div>
+                <div>
+                  <p
+                    class="feedback library-feedback"
+                    id="library-feedback"
+                    role="status"
+                  ></p>
+                  <div class="table-scroll">
+                    <table id="track-table" hidden>
+                      <thead>
+                        <tr>
+                          <th scope="col">Track</th>
+                          <th scope="col" class="track-detail">Source</th>
+                          <th scope="col" class="track-detail">Format</th>
+                          <th scope="col" class="track-detail num">Duration</th>
+                          <th scope="col" class="actions-col">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody id="track-list"></tbody>
+                    </table>
                   </div>
-                  <ul id="folder-list" class="record-list" hidden></ul>
-                  <div class="field">
-                    <label for="folder-playlist-owner">Playlist owner</label>
-                    <select id="folder-playlist-owner" name="owner">
-                      <option value="">My account</option>
-                    </select>
-                  </div>
-                  <div>
-                    <button type="submit" class="button primary">
-                      Import folders into playlists
+                  <p class="empty muted" id="library-empty">Loading tracks…</p>
+                  <div class="pagination" id="pagination" hidden>
+                    <button class="button quiet" id="prev-page" type="button">
+                      Previous
+                    </button>
+                    <span id="page-number"></span>
+                    <button class="button quiet" id="next-page" type="button">
+                      Next
                     </button>
                   </div>
-                  <input
-                    id="audio-folder"
-                    type="file"
-                    webkitdirectory
-                    multiple
-                    hidden
-                  />
-                </form>
+                </div>
               </div>
             </div>
+
             <div
               role="tabpanel"
-              id="panel-import-search"
-              aria-labelledby="tab-import-search"
+              id="panel-library-imports"
+              aria-labelledby="tab-library-imports"
               class="tab-panel"
               hidden
             >
-              <div class="tab-panel-inner">
-                <form id="provider-search" class="management-form">
-                  <label
-                    >Source
-                    <select name="source">
-                      <option value="youtube">YouTube</option>
-                      <option value="tidal">TIDAL</option>
-                    </select></label
+              <div class="tab-panel-inner stack" id="imports">
+                <div
+                  class="tablist"
+                  role="tablist"
+                  aria-label="Import method"
+                  data-tabs="imports"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-import-link"
+                    aria-selected="true"
+                    data-tab-target="panel-import-link"
                   >
-                  <label
-                    >Title or artist
-                    <input type="search" name="q" maxlength="200" required
-                  /></label>
-                  <button class="button secondary">Search provider</button>
-                </form>
-                <ul class="record-list" id="provider-results"></ul>
+                    Paste link
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-import-upload"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-target="panel-import-upload"
+                  >
+                    Upload files
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-import-search"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-target="panel-import-search"
+                  >
+                    Search provider
+                  </button>
+                </div>
+                <div
+                  role="tabpanel"
+                  id="panel-import-link"
+                  aria-labelledby="tab-import-link"
+                  class="tab-panel"
+                >
+                  <div class="tab-panel-inner">
+                    <form id="link-form" class="link-form">
+                      <label
+                        >Source
+                        <select name="source">
+                          <option value="youtube">YouTube</option>
+                          <option value="tidal">TIDAL</option>
+                        </select>
+                      </label>
+                      <label
+                        >Track, album or playlist link
+                        <input
+                          type="url"
+                          name="url"
+                          placeholder="Paste a YouTube or TIDAL URL"
+                          maxlength="2048"
+                          required
+                      /></label>
+                      <button class="button primary">Start import</button>
+                    </form>
+                    <p class="hint muted">
+                      Source auto-detects when you paste a YouTube or TIDAL link.
+                    </p>
+                  </div>
+                </div>
+                <div
+                  role="tabpanel"
+                  id="panel-import-upload"
+                  aria-labelledby="tab-import-upload"
+                  class="tab-panel"
+                  hidden
+                >
+                  <div class="tab-panel-inner">
+                    <div class="dropzone" id="import-dropzone">
+                      <p class="dropzone-title">Drop audio files or folders here</p>
+                      <p class="muted dropzone-formats">
+                        MP3 · FLAC · WAV · OPUS · M4A · AAC · OGG
+                      </p>
+                      <button
+                        class="button primary"
+                        id="upload-button"
+                        type="button"
+                      >
+                        Choose audio files
+                      </button>
+                    </div>
+                    <form id="folder-import-form" class="folder-import stack">
+                      <h3>Import folders as playlists</h3>
+                      <div class="toolbar">
+                        <button
+                          class="button secondary"
+                          id="folder-choose-button"
+                          type="button"
+                        >
+                          Add folder
+                        </button>
+                        <button
+                          class="button quiet"
+                          id="folder-clear-button"
+                          type="button"
+                          hidden
+                        >
+                          Clear all
+                        </button>
+                        <span id="folder-selection-summary" class="muted"
+                          >No folders added</span
+                        >
+                      </div>
+                      <ul id="folder-list" class="record-list" hidden></ul>
+                      <div class="field">
+                        <label for="folder-playlist-owner">Playlist owner</label>
+                        <select id="folder-playlist-owner" name="owner">
+                          <option value="">My account</option>
+                        </select>
+                      </div>
+                      <div>
+                        <button type="submit" class="button primary">
+                          Import folders into playlists
+                        </button>
+                      </div>
+                      <input
+                        id="audio-folder"
+                        type="file"
+                        webkitdirectory
+                        multiple
+                        hidden
+                      />
+                    </form>
+                  </div>
+                </div>
+                <div
+                  role="tabpanel"
+                  id="panel-import-search"
+                  aria-labelledby="tab-import-search"
+                  class="tab-panel"
+                  hidden
+                >
+                  <div class="tab-panel-inner">
+                    <form id="provider-search" class="management-form">
+                      <label
+                        >Source
+                        <select name="source">
+                          <option value="youtube">YouTube</option>
+                          <option value="tidal">TIDAL</option>
+                        </select></label
+                      >
+                      <label
+                        >Title or artist
+                        <input type="search" name="q" maxlength="200" required
+                      /></label>
+                      <button class="button secondary">Search provider</button>
+                    </form>
+                    <ul class="record-list" id="provider-results"></ul>
+                  </div>
+                </div>
+                <p class="feedback" id="import-feedback" role="status"></p>
+                <div class="list-panel">
+                  <h3>Import history</h3>
+                  <ul id="import-list" class="import-list"></ul>
+                  <p class="empty muted" id="import-empty">Loading imports…</p>
+                  <div class="pagination" id="import-pages" hidden>
+                    <button class="button secondary" id="import-prev" type="button">
+                      Previous
+                    </button>
+                    <span id="import-page-number"></span>
+                    <button class="button secondary" id="import-next" type="button">
+                      Next
+                    </button>
+                  </div>
+                </div>
+                <input
+                  id="audio-file"
+                  type="file"
+                  accept=".mp3,.opus,.wav,.flac,.m4a,.aac,.ogg"
+                  multiple
+                  hidden
+                />
+              </div>
+            </div>
+
+            <div
+              role="tabpanel"
+              id="panel-library-playlists"
+              aria-labelledby="tab-library-playlists"
+              class="tab-panel"
+              hidden
+            >
+              <div class="tab-panel-inner stack">
+                <div class="section-heading">
+                  <h2>Playlists</h2>
+                  <button
+                    class="button primary"
+                    id="open-playlist-create"
+                    type="button"
+                  >
+                    New playlist
+                  </button>
+                </div>
+                <p id="playlists-feedback" class="feedback" role="status"></p>
+                <div class="workspace-split" id="playlists-workspace">
+                  <div class="workspace-sidebar">
+                    <label
+                      >Find a playlist
+                      <input
+                        id="playlist-filter"
+                        type="search"
+                        placeholder="Filter by name or owner"
+                        title="Press / to filter"
+                    /></label>
+                    <ul class="record-list" id="playlist-list"></ul>
+                  </div>
+                  <div id="playlist-placeholder" class="workspace-empty">
+                    <p class="muted">
+                      Select a playlist to edit its details, reorder tracks, or add
+                      music from the owner’s library.
+                    </p>
+                  </div>
+                  <div id="playlist-detail" class="workspace-detail" hidden>
+                    <button
+                      type="button"
+                      class="button quiet mobile-back"
+                      id="playlist-back"
+                    >
+                      ← All playlists
+                    </button>
+                    <div class="detail-header">
+                      <div
+                        class="thumb detail-thumb"
+                        id="playlist-detail-cover"
+                        aria-hidden="true"
+                      ></div>
+                      <div class="detail-title-group">
+                        <h3 id="playlist-detail-title"></h3>
+                        <span id="playlist-track-count" class="badge"></span>
+                      </div>
+                    </div>
+                    <div
+                      class="tablist"
+                      role="tablist"
+                      aria-label="Playlist sections"
+                      data-tabs="playlist-detail"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        id="tab-playlist-tracks"
+                        aria-selected="true"
+                        data-tab-target="panel-playlist-tracks"
+                      >
+                        Tracks
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        id="tab-playlist-settings"
+                        aria-selected="false"
+                        tabindex="-1"
+                        data-tab-target="panel-playlist-settings"
+                      >
+                        Settings
+                      </button>
+                    </div>
+                    <div
+                      role="tabpanel"
+                      id="panel-playlist-tracks"
+                      aria-labelledby="tab-playlist-tracks"
+                      class="tab-panel"
+                    >
+                      <div class="tab-panel-inner">
+                        <ol class="record-list" id="playlist-tracks"></ol>
+                        <form id="playlist-search" class="management-form">
+                          <label
+                            >Add tracks from the owner's library
+                            <input name="q" type="search" required maxlength="200"
+                          /></label>
+                          <button class="button secondary">Find tracks</button>
+                        </form>
+                        <ul class="record-list" id="playlist-results"></ul>
+                      </div>
+                    </div>
+                    <div
+                      role="tabpanel"
+                      id="panel-playlist-settings"
+                      aria-labelledby="tab-playlist-settings"
+                      class="tab-panel"
+                      hidden
+                    >
+                      <div class="tab-panel-inner">
+                        <form id="playlist-edit" class="stack">
+                          <label
+                            >Name <input name="name" maxlength="120" required
+                          /></label>
+                          <label
+                            >Replace cover
+                            <input name="coverImage" type="file" accept="image/*"
+                          /></label>
+                          <div
+                            class="cover-preview"
+                            id="playlist-edit-preview"
+                            hidden
+                          >
+                            <img alt="Selected cover preview" />
+                            <span class="muted">New cover preview</span>
+                          </div>
+                          <div>
+                            <button class="button secondary">Save playlist</button>
+                          </div>
+                        </form>
+                        <div class="danger-zone">
+                          <p class="muted">
+                            Removing a playlist keeps its tracks in the library.
+                          </p>
+                          <button
+                            id="playlist-remove"
+                            type="button"
+                            class="button danger-quiet"
+                          >
+                            Remove playlist
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-          <p class="feedback" id="import-feedback" role="status"></p>
-          <div class="list-panel">
-            <h3>Import history</h3>
-            <ul id="import-list" class="import-list"></ul>
-            <p class="empty muted" id="import-empty">Loading imports…</p>
-            <div class="pagination" id="import-pages" hidden>
-              <button class="button secondary" id="import-prev" type="button">
-                Previous
-              </button>
-              <span id="import-page-number"></span>
-              <button class="button secondary" id="import-next" type="button">
-                Next
-              </button>
-            </div>
-          </div>
-          <input
-            id="audio-file"
-            type="file"
-            accept=".mp3,.opus,.wav,.flac,.m4a,.aac,.ogg"
-            multiple
-            hidden
-          />
         </section>
 
         <section
           class="section"
-          data-page="library"
-          id="library"
-          aria-labelledby="library-title"
+          data-page="pipeline"
+          aria-label="Processing pipeline"
         >
-          <div class="section-heading library-heading">
-            <h2 id="library-title">Track library</h2>
-            <form id="search-form" class="search-form" role="search">
-              <label class="sr-only" for="track-query"
-                >Search tracks by title, artist or album</label
-              >
-              <input
-                type="search"
-                id="track-query"
-                name="query"
-                placeholder="Search title, artist or album"
-                title="Press / to search"
-                maxlength="200"
-              />
-              <label class="sr-only" for="track-source">Source</label>
-              <select id="track-source" name="source">
-                <option value="">All sources</option>
-                <option value="youtube">YouTube</option>
-                <option value="tidal">TIDAL</option>
-                <option value="file">Upload</option>
-              </select>
-              <label class="sr-only" for="track-sort">Order tracks by</label>
-              <select id="track-sort" name="sort">
-                <option value="recent">Newest first</option>
-                <option value="title">Title</option>
-                <option value="artist">Artist</option>
-                <option value="duration">Longest first</option>
-              </select>
-              <button class="button secondary">Search</button>
-              <button
-                class="button quiet"
-                id="clear-filters"
-                type="button"
-                hidden
-              >
-                Clear
-              </button>
-            </form>
+          <div class="pipeline-overview stack" id="pipeline-overview">
+            <div
+              class="pipeline-overview-grid"
+              id="pipeline-overview-grid"
+              aria-label="Pipeline stage status"
+            ></div>
           </div>
-          <div>
-            <p
-              class="feedback library-feedback"
-              id="library-feedback"
-              role="status"
-            ></p>
-            <div class="table-scroll">
-              <table id="track-table" hidden>
-                <thead>
-                  <tr>
-                    <th scope="col">Track</th>
-                    <th scope="col" class="track-detail">Source</th>
-                    <th scope="col" class="track-detail">Format</th>
-                    <th scope="col" class="track-detail num">Duration</th>
-                    <th scope="col" class="actions-col">Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="track-list"></tbody>
-              </table>
-            </div>
-            <p class="empty muted" id="library-empty">Loading tracks…</p>
-            <div class="pagination" id="pagination" hidden>
-              <button class="button quiet" id="prev-page" type="button">
-                Previous
-              </button>
-              <span id="page-number"></span>
-              <button class="button quiet" id="next-page" type="button">
-                Next
-              </button>
-            </div>
-          </div>
-        </section>
 
-        <section class="section" data-page="playlists">
-          <div class="section-heading">
-            <h2>Playlists</h2>
-            <button
-              class="button primary"
-              id="open-playlist-create"
-              type="button"
+          <div class="composer-panel">
+            <div
+              class="tablist"
+              role="tablist"
+              aria-label="Pipeline stages"
+              data-tabs="pipeline"
             >
-              New playlist
-            </button>
-          </div>
-          <p id="playlists-feedback" class="feedback" role="status"></p>
-          <div class="workspace-split" id="playlists-workspace">
-            <div class="workspace-sidebar">
-              <label
-                >Find a playlist
-                <input
-                  id="playlist-filter"
-                  type="search"
-                  placeholder="Filter by name or owner"
-                  title="Press / to filter"
-              /></label>
-              <ul class="record-list" id="playlist-list"></ul>
-            </div>
-            <div id="playlist-placeholder" class="workspace-empty">
-              <p class="muted">
-                Select a playlist to edit its details, reorder tracks, or add
-                music from the owner’s library.
-              </p>
-            </div>
-            <div id="playlist-detail" class="workspace-detail" hidden>
               <button
                 type="button"
-                class="button quiet mobile-back"
-                id="playlist-back"
+                role="tab"
+                id="tab-pipeline-transcode"
+                aria-selected="true"
+                data-tab-target="panel-pipeline-transcode"
               >
-                ← All playlists
+                Transcode
               </button>
-              <div class="detail-header">
-                <div
-                  class="thumb detail-thumb"
-                  id="playlist-detail-cover"
-                  aria-hidden="true"
-                ></div>
-                <div class="detail-title-group">
-                  <h3 id="playlist-detail-title"></h3>
-                  <span id="playlist-track-count" class="badge"></span>
+              <button
+                type="button"
+                role="tab"
+                id="tab-pipeline-loudness"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-target="panel-pipeline-loudness"
+              >
+                Loudness
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-pipeline-lyrics"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-target="panel-pipeline-lyrics"
+              >
+                Lyrics
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-pipeline-radio"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab-target="panel-pipeline-radio"
+              >
+                Song Radio
+              </button>
+            </div>
+
+            <div
+              role="tabpanel"
+              id="panel-pipeline-transcode"
+              aria-labelledby="tab-pipeline-transcode"
+              class="tab-panel"
+            >
+              <div class="tab-panel-inner stack">
+                <div class="section-heading">
+                  <h3>Format transcode</h3>
                 </div>
-              </div>
-              <div
-                class="tablist"
-                role="tablist"
-                aria-label="Playlist sections"
-                data-tabs="playlist-detail"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  id="tab-playlist-tracks"
-                  aria-selected="true"
-                  data-tab-target="panel-playlist-tracks"
+                <label class="checkbox-field" for="toggle-stage-transcode">
+                  <input
+                    id="toggle-stage-transcode"
+                    data-stage-toggle="transcode"
+                    type="checkbox"
+                  />
+                  <span>Enable format transcoding</span>
+                </label>
+                <p
+                  id="pipeline-toggle-transcode-feedback"
+                  class="feedback"
+                  role="status"
+                ></p>
+                <form
+                  id="pipeline-transcode-form"
+                  class="stack"
+                  aria-label="Format transcode settings"
                 >
-                  Tracks
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="tab-playlist-settings"
-                  aria-selected="false"
-                  tabindex="-1"
-                  data-tab-target="panel-playlist-settings"
-                >
-                  Settings
-                </button>
+                  <fieldset
+                    id="pipeline-transcode-config"
+                    class="stack radio-stage-config"
+                    hidden
+                    disabled
+                  >
+                    <div class="settings-grid">
+                      <div class="field">
+                        <label for="setting-transcode-mode">Storage mode</label>
+                        <select id="setting-transcode-mode" name="transcodeMode">
+                          <option value="variant">Keep original &amp; add variants</option>
+                          <option value="replace">Replace original file</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="setting-transcode-rule">When to transcode</label>
+                        <select id="setting-transcode-rule" name="transcodeRule">
+                          <option value="lossless_only">Lossless sources only</option>
+                          <option value="all">All tracks (except target format)</option>
+                          <option value="above_bitrate">Above bitrate threshold</option>
+                          <option value="source_formats">Specific source formats</option>
+                        </select>
+                      </div>
+                      <div class="field" data-transcode-min-bitrate-row hidden>
+                        <label for="setting-transcode-min-bitrate">Min bitrate (kbps)</label>
+                        <input
+                          id="setting-transcode-min-bitrate"
+                          name="transcodeMinBitrateKbps"
+                          type="number"
+                          min="64"
+                          max="3000"
+                          step="16"
+                        />
+                      </div>
+                      <div class="field" data-transcode-sources-row hidden>
+                        <label for="setting-transcode-sources">Source formats</label>
+                        <input
+                          id="setting-transcode-sources"
+                          name="transcodeSourceFormats"
+                          type="text"
+                          maxlength="256"
+                          placeholder="flac, wav, alac"
+                        />
+                      </div>
+                    </div>
+                    <div data-transcode-targets-root></div>
+                    <div>
+                      <button type="submit" class="button primary">
+                        Save transcode settings
+                      </button>
+                    </div>
+                  </fieldset>
+                  <p
+                    id="pipeline-transcode-feedback"
+                    class="feedback"
+                    role="status"
+                  ></p>
+                </form>
               </div>
-              <div
-                role="tabpanel"
-                id="panel-playlist-tracks"
-                aria-labelledby="tab-playlist-tracks"
-                class="tab-panel"
-              >
-                <div class="tab-panel-inner">
-                  <ol class="record-list" id="playlist-tracks"></ol>
-                  <form id="playlist-search" class="management-form">
-                    <label
-                      >Add tracks from the owner's library
-                      <input name="q" type="search" required maxlength="200"
-                    /></label>
-                    <button class="button secondary">Find tracks</button>
-                  </form>
-                  <ul class="record-list" id="playlist-results"></ul>
+            </div>
+
+            <div
+              role="tabpanel"
+              id="panel-pipeline-loudness"
+              aria-labelledby="tab-pipeline-loudness"
+              class="tab-panel"
+              hidden
+            >
+              <div class="tab-panel-inner stack">
+                <div class="section-heading">
+                  <h3>Loudness normalization</h3>
                 </div>
-              </div>
-              <div
-                role="tabpanel"
-                id="panel-playlist-settings"
-                aria-labelledby="tab-playlist-settings"
-                class="tab-panel"
-                hidden
-              >
-                <div class="tab-panel-inner">
-                  <form id="playlist-edit" class="stack">
-                    <label
-                      >Name <input name="name" maxlength="120" required
-                    /></label>
-                    <label
-                      >Replace cover
-                      <input name="coverImage" type="file" accept="image/*"
-                    /></label>
-                    <div
-                      class="cover-preview"
-                      id="playlist-edit-preview"
-                      hidden
-                    >
-                      <img alt="Selected cover preview" />
-                      <span class="muted">New cover preview</span>
+                <label
+                  class="checkbox-field"
+                  for="toggle-stage-loudness_normalize"
+                >
+                  <input
+                    id="toggle-stage-loudness_normalize"
+                    data-stage-toggle="loudness_normalize"
+                    type="checkbox"
+                  />
+                  <span>Enable loudness normalization</span>
+                </label>
+                <p
+                  id="pipeline-toggle-loudness_normalize-feedback"
+                  class="feedback"
+                  role="status"
+                ></p>
+                <form
+                  id="pipeline-loudness-form"
+                  class="stack"
+                  aria-label="Loudness normalization settings"
+                >
+                  <fieldset
+                    id="pipeline-loudness-config"
+                    class="stack radio-stage-config"
+                    hidden
+                    disabled
+                  >
+                    <div class="settings-grid">
+                      <div class="field">
+                        <label for="setting-loudness-mode">Method</label>
+                        <select id="setting-loudness-mode" name="loudnessMode">
+                          <option value="replaygain">ReplayGain tags (lossless)</option>
+                          <option value="loudnorm">FFmpeg loudnorm (re-encode)</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="setting-loudness-lufs">Target loudness (LUFS)</label>
+                        <input
+                          id="setting-loudness-lufs"
+                          name="loudnessTargetLufs"
+                          type="number"
+                          min="-24"
+                          max="-5"
+                          step="0.5"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-loudness-tp">True peak (dBTP)</label>
+                        <input
+                          id="setting-loudness-tp"
+                          name="loudnessTruePeak"
+                          type="number"
+                          min="-6"
+                          max="0"
+                          step="0.5"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for="setting-loudness-lra">Loudness range (LRA)</label>
+                        <input
+                          id="setting-loudness-lra"
+                          name="loudnessLra"
+                          type="number"
+                          min="1"
+                          max="20"
+                          step="1"
+                          required
+                        />
+                      </div>
                     </div>
                     <div>
-                      <button class="button secondary">Save playlist</button>
+                      <button type="submit" class="button primary">
+                        Save loudness settings
+                      </button>
                     </div>
-                  </form>
-                  <div class="danger-zone">
-                    <p class="muted">
-                      Removing a playlist keeps its tracks in the library.
-                    </p>
-                    <button
-                      id="playlist-remove"
-                      type="button"
-                      class="button danger-quiet"
-                    >
-                      Remove playlist
-                    </button>
-                  </div>
-                </div>
+                  </fieldset>
+                  <p
+                    id="pipeline-loudness-feedback"
+                    class="feedback"
+                    role="status"
+                  ></p>
+                </form>
               </div>
             </div>
-          </div>
-        </section>
 
-        <section class="section" data-page="users">
-          <div class="section-heading">
-            <h2>User accounts</h2>
-            <button class="button primary" id="open-user-create" type="button">
-              New account
-            </button>
-          </div>
-          <p id="users-feedback" class="feedback" role="status"></p>
-          <div class="workspace-split" id="users-workspace">
-            <div class="workspace-sidebar">
-              <label
-                >Find an account
-                <input
-                  id="user-filter"
-                  type="search"
-                  placeholder="Filter by username"
-                  title="Press / to filter"
-              /></label>
-              <ul class="record-list" id="user-list"></ul>
+            <div
+              role="tabpanel"
+              id="panel-pipeline-lyrics"
+              aria-labelledby="tab-pipeline-lyrics"
+              class="tab-panel"
+              hidden
+            >
+              <div class="tab-panel-inner stack">
+                <div class="section-heading">
+                  <h3>Lyrics search &amp; embed</h3>
+                </div>
+                <label class="checkbox-field" for="toggle-stage-lyrics_fetch">
+                  <input
+                    id="toggle-stage-lyrics_fetch"
+                    data-stage-toggle="lyrics_fetch"
+                    type="checkbox"
+                  />
+                  <span>Enable lyrics search &amp; embed</span>
+                </label>
+                <p
+                  id="pipeline-toggle-lyrics_fetch-feedback"
+                  class="feedback"
+                  role="status"
+                ></p>
+                <form
+                  id="pipeline-lyrics-form"
+                  class="stack"
+                  aria-label="Lyrics pipeline settings"
+                >
+                  <fieldset
+                    id="pipeline-lyrics-config"
+                    class="stack radio-stage-config"
+                    hidden
+                    disabled
+                  >
+                    <div data-lyrics-providers-root></div>
+                    <label class="checkbox-field" for="setting-lyrics-embed">
+                      <input
+                        id="setting-lyrics-embed"
+                        name="lyricsEmbedInFile"
+                        type="checkbox"
+                      />
+                      <span>Embed fetched lyrics into audio files</span>
+                    </label>
+                    <div>
+                      <button type="submit" class="button primary">
+                        Save lyrics settings
+                      </button>
+                    </div>
+                  </fieldset>
+                  <p
+                    id="pipeline-lyrics-feedback"
+                    class="feedback"
+                    role="status"
+                  ></p>
+                </form>
+              </div>
             </div>
-            <div id="user-placeholder" class="workspace-empty">
-              <p class="muted">
-                Select an account to manage its role, reset its password, or
-                inspect active sessions.
-              </p>
-            </div>
-            <div id="user-detail" class="workspace-detail" hidden>
-              <button
-                type="button"
-                class="button quiet mobile-back"
-                id="user-back"
-              >
-                ← All accounts
-              </button>
-              <div class="detail-header">
-                <h3 id="user-name"></h3>
-                <span id="user-role-badge" class="badge"></span>
-              </div>
-              <p id="user-info" class="muted"></p>
-              <div
-                class="tablist"
-                role="tablist"
-                aria-label="Account sections"
-                data-tabs="user-detail"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  id="tab-user-sessions"
-                  aria-selected="true"
-                  data-tab-target="panel-user-sessions"
-                >
-                  Sessions
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="tab-user-security"
-                  aria-selected="false"
-                  tabindex="-1"
-                  data-tab-target="panel-user-security"
-                >
-                  Access &amp; security
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="tab-user-settings"
-                  aria-selected="false"
-                  tabindex="-1"
-                  data-tab-target="panel-user-settings"
-                  hidden
-                >
-                  Settings
-                </button>
-              </div>
-              <div
-                role="tabpanel"
-                id="panel-user-sessions"
-                aria-labelledby="tab-user-sessions"
-                class="tab-panel"
-              >
-                <div class="tab-panel-inner">
-                  <div class="section-heading">
-                    <h3>Active sessions</h3>
-                    <button
-                      id="user-revoke"
-                      class="button secondary"
-                      type="button"
-                    >
-                      Revoke all
-                    </button>
-                  </div>
-                  <ul class="record-list" id="user-sessions"></ul>
+
+            <div
+              role="tabpanel"
+              id="panel-pipeline-radio"
+              aria-labelledby="tab-pipeline-radio"
+              class="tab-panel"
+              hidden
+            >
+              <div class="tab-panel-inner stack">
+                <div class="section-heading">
+                  <h3>Song Radio &amp; genre indexing</h3>
                 </div>
-              </div>
-              <div
-                role="tabpanel"
-                id="panel-user-security"
-                aria-labelledby="tab-user-security"
-                class="tab-panel"
-                hidden
-              >
-                <div class="tab-panel-inner">
-                  <form id="user-role" class="management-form">
-                    <label
-                      >Role
-                      <select name="role">
-                        <option value="user">User</option>
-                        <option value="admin">Administrator</option>
-                      </select></label
-                    >
-                    <button class="button secondary">Save role</button>
-                  </form>
-                  <form id="user-password" class="management-form">
-                    <label
-                      >Replacement password
-                      <input
-                        name="password"
-                        type="password"
-                        autocomplete="new-password"
-                        minlength="6"
-                        maxlength="4096"
-                        required
-                    /></label>
-                    <button class="button secondary">
-                      Reset password and revoke sessions
-                    </button>
-                  </form>
-                  <form id="account-password" class="management-form" hidden>
-                    <label
-                      >Current password
-                      <input
-                        name="currentPassword"
-                        type="password"
-                        autocomplete="current-password"
-                        required
-                        maxlength="4096"
-                    /></label>
-                    <label
-                      >New password
-                      <input
-                        name="password"
-                        type="password"
-                        autocomplete="new-password"
-                        required
-                        minlength="6"
-                        maxlength="4096"
-                    /></label>
-                    <button class="button primary">Change password</button>
-                  </form>
-                  <div class="danger-zone" id="user-danger-zone">
-                    <p class="muted">
-                      Permanently removes this account, its sessions, settings,
-                      and playlists.
-                    </p>
-                    <button
-                      id="user-remove"
-                      class="button danger-quiet"
-                      type="button"
-                    >
-                      Remove account
-                    </button>
-                  </div>
-                </div>
-              </div>
-              <div
-                role="tabpanel"
-                id="panel-user-settings"
-                aria-labelledby="tab-user-settings"
-                class="tab-panel"
-                hidden
-              >
-                <div class="tab-panel-inner">
-                  <form id="setting-form" class="management-form">
-                    <label
-                      >Setting key <input name="key" maxlength="120" required
-                    /></label>
-                    <label
-                      >Value <input name="value" maxlength="16000" required
-                    /></label>
-                    <button class="button primary">Save setting</button>
-                  </form>
-                  <ul class="record-list" id="setting-list"></ul>
-                </div>
+                <label class="checkbox-field" for="toggle-stage-radio_index">
+                  <input
+                    id="toggle-stage-radio_index"
+                    data-stage-toggle="radio_index"
+                    type="checkbox"
+                  />
+                  <span>Enable Song Radio &amp; genre indexing</span>
+                </label>
+                <p
+                  id="pipeline-toggle-radio_index-feedback"
+                  class="feedback"
+                  role="status"
+                ></p>
+
+                <form
+                  id="radio-settings-form"
+                  class="stack"
+                  aria-label="Song Radio settings"
+                >
+                  <fieldset
+                    id="radio-stage-config"
+                    class="stack radio-stage-config"
+                    hidden
+                    disabled
+                  >
+                    <fieldset class="settings-fieldset">
+                      <legend>Analysis &amp; indexing</legend>
+                      <div class="settings-grid">
+                        <div class="field">
+                          <label for="setting-radio-model">Model</label>
+                          <select id="setting-radio-model" name="radioModel">
+                            <option value="effnet">Discogs-EffNet (effnet)</option>
+                            <option value="musicnn">MusiCNN (musicnn)</option>
+                            <option value="clap">LAION-CLAP (clap)</option>
+                          </select>
+                        </div>
+                        <div class="field">
+                          <label for="setting-radio-slice"
+                            >Slice length (seconds)</label
+                          >
+                          <input
+                            id="setting-radio-slice"
+                            name="radioSliceSeconds"
+                            type="number"
+                            min="5"
+                            max="600"
+                            step="1"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </fieldset>
+
+                    <details class="disclosure">
+                      <summary>Advanced radio tuning</summary>
+                      <div class="settings-grid">
+                        <div class="field">
+                          <label for="setting-radio-lambda"
+                            >MMR diversity (lambda)</label
+                          >
+                          <input
+                            id="setting-radio-lambda"
+                            name="radioMmrLambda"
+                            type="number"
+                            min="0"
+                            max="1"
+                            step="0.05"
+                            required
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="setting-radio-temp"
+                            >Sampling temperature</label
+                          >
+                          <input
+                            id="setting-radio-temp"
+                            name="radioTemperature"
+                            type="number"
+                            min="0.01"
+                            max="2"
+                            step="0.01"
+                            required
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="setting-radio-topk">Top-K pool</label>
+                          <input
+                            id="setting-radio-topk"
+                            name="radioTopK"
+                            type="number"
+                            min="1"
+                            max="200"
+                            step="1"
+                            required
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="setting-radio-artist-cd"
+                            >Artist cooldown</label
+                          >
+                          <input
+                            id="setting-radio-artist-cd"
+                            name="radioArtistCooldown"
+                            type="number"
+                            min="0"
+                            max="50"
+                            step="1"
+                            required
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="setting-radio-album-cd"
+                            >Album cooldown</label
+                          >
+                          <input
+                            id="setting-radio-album-cd"
+                            name="radioAlbumCooldown"
+                            type="number"
+                            min="0"
+                            max="50"
+                            step="1"
+                            required
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="setting-radio-sweep"
+                            >Sweep interval (ms)</label
+                          >
+                          <input
+                            id="setting-radio-sweep"
+                            name="radioSweepIntervalMs"
+                            type="number"
+                            min="1000"
+                            max="300000"
+                            step="500"
+                            required
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="setting-radio-max-cand"
+                            >Max candidates</label
+                          >
+                          <input
+                            id="setting-radio-max-cand"
+                            name="radioMaxCandidates"
+                            type="number"
+                            min="100"
+                            max="100000"
+                            step="100"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </details>
+
+                    <div>
+                      <button type="submit" class="button primary">
+                        Save Song Radio settings
+                      </button>
+                    </div>
+                  </fieldset>
+                  <p
+                    id="radio-settings-feedback"
+                    class="feedback"
+                    role="status"
+                  ></p>
+                </form>
               </div>
             </div>
           </div>
@@ -996,21 +1590,21 @@
               <button
                 type="button"
                 role="tab"
-                id="tab-system-radio"
+                id="tab-system-settings"
                 aria-selected="true"
-                data-tab-target="panel-system-radio"
+                data-tab-target="panel-system-settings"
               >
-                Song Radio
+                Settings
               </button>
               <button
                 type="button"
                 role="tab"
-                id="tab-system-settings"
+                id="tab-system-users"
                 aria-selected="false"
                 tabindex="-1"
-                data-tab-target="panel-system-settings"
+                data-tab-target="panel-system-users"
               >
-                Settings
+                Users
               </button>
               <button
                 type="button"
@@ -1026,219 +1620,9 @@
 
             <div
               role="tabpanel"
-              id="panel-system-radio"
-              aria-labelledby="tab-system-radio"
-              class="tab-panel"
-            >
-              <div class="tab-panel-inner stack">
-                <div class="section-heading">
-                  <h3>Song Radio index</h3>
-                  <div class="toolbar">
-                    <button
-                      class="button secondary"
-                      id="radio-refresh"
-                      type="button"
-                    >
-                      Refresh
-                    </button>
-                    <button
-                      class="button secondary"
-                      id="radio-retry-failed"
-                      type="button"
-                      hidden
-                    >
-                      Retry failed
-                    </button>
-                    <button
-                      class="button primary"
-                      id="radio-reindex"
-                      type="button"
-                    >
-                      Reindex all
-                    </button>
-                  </div>
-                </div>
-                <div class="progress-row">
-                  <progress
-                    id="radio-progress"
-                    max="100"
-                    value="0"
-                    aria-label="Song Radio indexing progress"
-                  ></progress>
-                  <span id="radio-progress-pct" class="muted progress-pct"
-                    >0%</span
-                  >
-                </div>
-                <dl id="radio-index-details" class="definition-list"></dl>
-                <p
-                  id="radio-index-feedback"
-                  class="feedback"
-                  role="status"
-                ></p>
-
-                <form
-                  id="radio-settings-form"
-                  class="stack"
-                  aria-label="Song Radio settings"
-                >
-                  <fieldset class="settings-fieldset">
-                    <legend>Analysis &amp; indexing</legend>
-                    <div class="settings-grid">
-                      <div class="field">
-                        <label for="setting-radio-model">Model</label>
-                        <select id="setting-radio-model" name="radioModel">
-                          <option value="effnet">Discogs-EffNet (effnet)</option>
-                          <option value="musicnn">MusiCNN (musicnn)</option>
-                          <option value="clap">LAION-CLAP (clap)</option>
-                        </select>
-                      </div>
-                      <div class="field">
-                        <label for="setting-radio-slice"
-                          >Slice length (seconds)</label
-                        >
-                        <input
-                          id="setting-radio-slice"
-                          name="radioSliceSeconds"
-                          type="number"
-                          min="5"
-                          max="600"
-                          step="1"
-                          required
-                        />
-                      </div>
-                    </div>
-                    <label class="checkbox-field" for="setting-radio-auto">
-                      <input
-                        id="setting-radio-auto"
-                        name="radioAutoIndex"
-                        type="checkbox"
-                      />
-                      <span>Enable background auto-indexing</span>
-                    </label>
-                  </fieldset>
-
-                  <details class="disclosure">
-                    <summary>Advanced radio tuning</summary>
-                    <div class="settings-grid">
-                      <div class="field">
-                        <label for="setting-radio-lambda"
-                          >MMR diversity (lambda)</label
-                        >
-                        <input
-                          id="setting-radio-lambda"
-                          name="radioMmrLambda"
-                          type="number"
-                          min="0"
-                          max="1"
-                          step="0.05"
-                          required
-                        />
-                      </div>
-                      <div class="field">
-                        <label for="setting-radio-temp"
-                          >Sampling temperature</label
-                        >
-                        <input
-                          id="setting-radio-temp"
-                          name="radioTemperature"
-                          type="number"
-                          min="0.01"
-                          max="2"
-                          step="0.01"
-                          required
-                        />
-                      </div>
-                      <div class="field">
-                        <label for="setting-radio-topk">Top-K pool</label>
-                        <input
-                          id="setting-radio-topk"
-                          name="radioTopK"
-                          type="number"
-                          min="1"
-                          max="200"
-                          step="1"
-                          required
-                        />
-                      </div>
-                      <div class="field">
-                        <label for="setting-radio-artist-cd"
-                          >Artist cooldown</label
-                        >
-                        <input
-                          id="setting-radio-artist-cd"
-                          name="radioArtistCooldown"
-                          type="number"
-                          min="0"
-                          max="50"
-                          step="1"
-                          required
-                        />
-                      </div>
-                      <div class="field">
-                        <label for="setting-radio-album-cd"
-                          >Album cooldown</label
-                        >
-                        <input
-                          id="setting-radio-album-cd"
-                          name="radioAlbumCooldown"
-                          type="number"
-                          min="0"
-                          max="50"
-                          step="1"
-                          required
-                        />
-                      </div>
-                      <div class="field">
-                        <label for="setting-radio-sweep"
-                          >Sweep interval (ms)</label
-                        >
-                        <input
-                          id="setting-radio-sweep"
-                          name="radioSweepIntervalMs"
-                          type="number"
-                          min="1000"
-                          max="300000"
-                          step="500"
-                          required
-                        />
-                      </div>
-                      <div class="field">
-                        <label for="setting-radio-max-cand"
-                          >Max candidates</label
-                        >
-                        <input
-                          id="setting-radio-max-cand"
-                          name="radioMaxCandidates"
-                          type="number"
-                          min="100"
-                          max="100000"
-                          step="100"
-                          required
-                        />
-                      </div>
-                    </div>
-                  </details>
-
-                  <div>
-                    <button type="submit" class="button primary">
-                      Save Song Radio settings
-                    </button>
-                  </div>
-                  <p
-                    id="radio-settings-feedback"
-                    class="feedback"
-                    role="status"
-                  ></p>
-                </form>
-              </div>
-            </div>
-
-            <div
-              role="tabpanel"
               id="panel-system-settings"
               aria-labelledby="tab-system-settings"
               class="tab-panel"
-              hidden
             >
               <div class="tab-panel-inner">
                 <form
@@ -1389,12 +1773,227 @@
 
             <div
               role="tabpanel"
+              id="panel-system-users"
+              aria-labelledby="tab-system-users"
+              class="tab-panel"
+              hidden
+            >
+              <div class="tab-panel-inner stack">
+                <div class="section-heading">
+                  <h2>User accounts</h2>
+                  <button
+                    class="button primary"
+                    id="open-user-create"
+                    type="button"
+                  >
+                    New account
+                  </button>
+                </div>
+                <p id="users-feedback" class="feedback" role="status"></p>
+                <div class="workspace-split" id="users-workspace">
+                  <div class="workspace-sidebar">
+                    <label
+                      >Find an account
+                      <input
+                        id="user-filter"
+                        type="search"
+                        placeholder="Filter by username"
+                        title="Press / to filter"
+                    /></label>
+                    <ul class="record-list" id="user-list"></ul>
+                  </div>
+                  <div id="user-placeholder" class="workspace-empty">
+                    <p class="muted">
+                      Select an account to manage its role, reset its password, or
+                      inspect active sessions.
+                    </p>
+                  </div>
+                  <div id="user-detail" class="workspace-detail" hidden>
+                    <button
+                      type="button"
+                      class="button quiet mobile-back"
+                      id="user-back"
+                    >
+                      ← All accounts
+                    </button>
+                    <div class="detail-header">
+                      <h3 id="user-name"></h3>
+                      <span id="user-role-badge" class="badge"></span>
+                    </div>
+                    <p id="user-info" class="muted"></p>
+                    <div
+                      class="tablist"
+                      role="tablist"
+                      aria-label="Account sections"
+                      data-tabs="user-detail"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        id="tab-user-sessions"
+                        aria-selected="true"
+                        data-tab-target="panel-user-sessions"
+                      >
+                        Sessions
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        id="tab-user-security"
+                        aria-selected="false"
+                        tabindex="-1"
+                        data-tab-target="panel-user-security"
+                      >
+                        Access &amp; security
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        id="tab-user-settings"
+                        aria-selected="false"
+                        tabindex="-1"
+                        data-tab-target="panel-user-settings"
+                        hidden
+                      >
+                        Settings
+                      </button>
+                    </div>
+                    <div
+                      role="tabpanel"
+                      id="panel-user-sessions"
+                      aria-labelledby="tab-user-sessions"
+                      class="tab-panel"
+                    >
+                      <div class="tab-panel-inner">
+                        <div class="section-heading">
+                          <h3>Active sessions</h3>
+                          <button
+                            id="user-revoke"
+                            class="button secondary"
+                            type="button"
+                          >
+                            Revoke all
+                          </button>
+                        </div>
+                        <ul class="record-list" id="user-sessions"></ul>
+                      </div>
+                    </div>
+                    <div
+                      role="tabpanel"
+                      id="panel-user-security"
+                      aria-labelledby="tab-user-security"
+                      class="tab-panel"
+                      hidden
+                    >
+                      <div class="tab-panel-inner">
+                        <form id="user-role" class="management-form">
+                          <label
+                            >Role
+                            <select name="role">
+                              <option value="user">User</option>
+                              <option value="admin">Administrator</option>
+                            </select></label
+                          >
+                          <button class="button secondary">Save role</button>
+                        </form>
+                        <form id="user-password" class="management-form">
+                          <label
+                            >Replacement password
+                            <input
+                              name="password"
+                              type="password"
+                              autocomplete="new-password"
+                              minlength="6"
+                              maxlength="4096"
+                              required
+                          /></label>
+                          <button class="button secondary">
+                            Reset password and revoke sessions
+                          </button>
+                        </form>
+                        <form id="account-password" class="management-form" hidden>
+                          <label
+                            >Current password
+                            <input
+                              name="currentPassword"
+                              type="password"
+                              autocomplete="current-password"
+                              required
+                              maxlength="4096"
+                          /></label>
+                          <label
+                            >New password
+                            <input
+                              name="password"
+                              type="password"
+                              autocomplete="new-password"
+                              required
+                              minlength="6"
+                              maxlength="4096"
+                          /></label>
+                          <button class="button primary">Change password</button>
+                        </form>
+                        <div class="danger-zone" id="user-danger-zone">
+                          <p class="muted">
+                            Permanently removes this account, its sessions, settings,
+                            and playlists.
+                          </p>
+                          <button
+                            id="user-remove"
+                            class="button danger-quiet"
+                            type="button"
+                          >
+                            Remove account
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      role="tabpanel"
+                      id="panel-user-settings"
+                      aria-labelledby="tab-user-settings"
+                      class="tab-panel"
+                      hidden
+                    >
+                      <div class="tab-panel-inner">
+                        <form id="setting-form" class="management-form">
+                          <label
+                            >Setting key <input name="key" maxlength="120" required
+                          /></label>
+                          <label
+                            >Value <input name="value" maxlength="16000" required
+                          /></label>
+                          <button class="button primary">Save setting</button>
+                        </form>
+                        <ul class="record-list" id="setting-list"></ul>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div
+              role="tabpanel"
               id="panel-system-runtime"
               aria-labelledby="tab-system-runtime"
               class="tab-panel"
               hidden
             >
               <div class="tab-panel-inner stack">
+                <div class="section-heading">
+                  <h3>Services</h3>
+                  <button
+                    class="button secondary"
+                    id="refresh-status"
+                    type="button"
+                  >
+                    Refresh
+                  </button>
+                </div>
+                <div class="health-grid" id="health-grid" aria-live="polite">
+                  <p class="muted">Checking services…</p>
+                </div>
                 <div class="section-heading">
                   <h3>Runtime and limits</h3>
                   <a class="button secondary" href="/openapi">API reference</a>
@@ -1417,6 +2016,12 @@
             <strong id="preview-title"></strong>
             <span id="preview-artist" class="muted"></span>
           </div>
+          <select
+            id="preview-format"
+            class="preview-format"
+            aria-label="Preview format"
+            hidden
+          ></select>
           <audio id="player" controls preload="none"></audio>
           <button class="button quiet" id="close-preview" type="button">
             Close
@@ -1443,9 +2048,7 @@
           <div class="nav-drawer-links">
             <a href="/admin" data-nav="overview">Overview</a>
             <a href="/admin/library" data-nav="library">Library</a>
-            <a href="/admin/imports" data-nav="imports">Imports</a>
-            <a href="/admin/playlists" data-nav="playlists">Playlists</a>
-            <a href="/admin/users" data-nav="users">Users</a>
+            <a href="/admin/pipeline" data-nav="pipeline">Pipeline</a>
             <a href="/admin/system" data-nav="system">System</a>
           </div>
         </nav>
@@ -1568,6 +2171,16 @@
           <button
             type="button"
             role="tab"
+            id="tab-track-lyrics"
+            aria-selected="false"
+            tabindex="-1"
+            data-tab-target="panel-track-lyrics"
+          >
+            Lyrics
+          </button>
+          <button
+            type="button"
+            role="tab"
             id="tab-track-edit"
             aria-selected="false"
             tabindex="-1"
@@ -1604,13 +2217,14 @@
               ></div>
               <dl id="track-details" class="definition-list"></dl>
             </div>
+            <div id="track-formats-section" class="stack" hidden>
+              <h3>Available formats</h3>
+              <ul id="track-formats-list" class="record-list"></ul>
+            </div>
             <div class="toolbar">
               <a class="button secondary" id="track-download" download
                 >Download audio</a
               >
-              <button class="button secondary" type="button" id="track-lyrics">
-                Find lyrics
-              </button>
               <button class="button secondary" type="button" id="track-extract">
                 Read file tags and cover
               </button>
@@ -1618,6 +2232,30 @@
                 Reindex Song Radio
               </button>
             </div>
+          </div>
+        </div>
+
+        <div
+          role="tabpanel"
+          id="panel-track-lyrics"
+          aria-labelledby="tab-track-lyrics"
+          class="tab-panel"
+          hidden
+        >
+          <div class="tab-panel-inner stack">
+            <div class="toolbar">
+              <button class="button secondary" type="button" id="track-lyrics">
+                Find / load lyrics
+              </button>
+              <button
+                class="button secondary"
+                type="button"
+                id="track-lyrics-refetch"
+              >
+                Re-fetch
+              </button>
+            </div>
+            <dl id="track-lyrics-meta" class="definition-list" hidden></dl>
             <pre id="track-lyrics-text" class="lyrics" hidden></pre>
           </div>
         </div>
@@ -1692,6 +2330,69 @@
           ><button class="button danger">Remove track</button>
         </div>
       </form>
+    </dialog>
+    <dialog
+      id="pipeline-stage-dialog"
+      closedby="any"
+      aria-labelledby="pipeline-dialog-title"
+    >
+      <div class="stack">
+        <div class="dialog-header">
+          <h2 id="pipeline-dialog-title"></h2>
+          <button
+            class="button quiet icon-close"
+            type="button"
+            data-close
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <div class="progress-row">
+          <progress
+            id="pipeline-dialog-progress"
+            max="100"
+            value="0"
+            aria-label="Stage completion"
+          ></progress>
+          <span id="pipeline-dialog-pct" class="muted progress-pct">0%</span>
+        </div>
+        <dl id="pipeline-dialog-details" class="definition-list"></dl>
+        <div class="toolbar">
+          <button
+            class="button secondary"
+            id="pipeline-dialog-refresh"
+            type="button"
+          >
+            Refresh
+          </button>
+          <button
+            class="button secondary"
+            id="pipeline-dialog-retry"
+            type="button"
+            hidden
+          >
+            Retry failed
+          </button>
+          <button
+            class="button primary"
+            id="pipeline-dialog-reprocess"
+            type="button"
+          ></button>
+          <button
+            class="button quiet"
+            id="pipeline-dialog-configure"
+            type="button"
+          >
+            Configure
+          </button>
+        </div>
+        <p class="feedback" id="pipeline-dialog-feedback" role="status"></p>
+        <div class="stack" id="pipeline-dialog-jobs-wrap" hidden>
+          <h3>Recent activity</h3>
+          <ul id="pipeline-dialog-jobs" class="record-list"></ul>
+        </div>
+      </div>
     </dialog>
     <dialog id="confirm-dialog" closedby="any" aria-labelledby="confirm-title">
       <form method="dialog" class="stack">

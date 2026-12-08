@@ -2,11 +2,52 @@ const $ = (id) => document.getElementById(id);
 const pageTitles = {
   overview: "Overview",
   library: "Library",
-  imports: "Imports",
-  playlists: "Playlists",
-  users: "Users",
+  pipeline: "Pipeline",
   system: "System",
 };
+
+const subTabRoutes = {
+  imports: { page: "library", slug: "imports", tab: "tab-library-imports" },
+  playlists: { page: "library", slug: "playlists", tab: "tab-library-playlists" },
+  users: { page: "system", slug: "users", tab: "tab-system-users" },
+};
+
+const pageTabs = {
+  library: {
+    default: "tracks",
+    tabs: {
+      tracks: "tab-library-tracks",
+      imports: "tab-library-imports",
+      playlists: "tab-library-playlists",
+    },
+  },
+  pipeline: {
+    default: "transcode",
+    tabs: {
+      transcode: "tab-pipeline-transcode",
+      loudness: "tab-pipeline-loudness",
+      lyrics: "tab-pipeline-lyrics",
+      radio: "tab-pipeline-radio",
+    },
+  },
+  system: {
+    default: "settings",
+    tabs: {
+      settings: "tab-system-settings",
+      users: "tab-system-users",
+      runtime: "tab-system-runtime",
+    },
+  },
+};
+
+const tabIdToRoute = Object.fromEntries(
+  Object.entries(pageTabs).flatMap(([pageName, config]) =>
+    Object.entries(config.tabs).map(([slug, id]) => [
+      id,
+      { page: pageName, slug },
+    ]),
+  ),
+);
 const importDateFormat = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
@@ -38,6 +79,7 @@ let importPollTimer = null;
 let fileRetry = null;
 let activeTrack = null;
 let previewId = null;
+let previewTrackObj = null;
 let supportsDisplayTransition;
 let searchTimer = null;
 const loadedPages = new Set();
@@ -116,7 +158,13 @@ function bindCoverPreview(input, previewBox) {
   });
 }
 
-function activateTab(tabOrId) {
+function pageTabUrl(targetPage, slug) {
+  const base = pageToPath(targetPage);
+  if (!slug || slug === pageTabs[targetPage]?.default) return base;
+  return `${base}?tab=${encodeURIComponent(slug)}`;
+}
+
+function activateTab(tabOrId, { syncUrl = true } = {}) {
   const tab = typeof tabOrId === "string" ? $(tabOrId) : tabOrId;
   const tablist = tab?.closest('[role="tablist"]');
   if (!tab || !tablist) return;
@@ -128,6 +176,19 @@ function activateTab(tabOrId) {
     if (panel) panel.hidden = !selected;
   }
   tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+  const route = tabIdToRoute[tab.id];
+  if (syncUrl && route) {
+    const nextUrl = pageTabUrl(route.page, route.slug);
+    if (`${location.pathname}${location.search}` !== nextUrl) {
+      history.pushState({ page: route.page, tab: route.slug }, "", nextUrl);
+    }
+    document.dispatchEvent(
+      new CustomEvent("admin-tab", {
+        detail: { page: route.page, tab: route.slug, id: tab.id },
+      }),
+    );
+  }
 }
 
 function initTabs() {
@@ -344,6 +405,12 @@ function closePreview() {
   $("preview").hidden = true;
   document.body.classList.remove("has-preview");
   previewId = null;
+  previewTrackObj = null;
+  const formatSelect = $("preview-format");
+  if (formatSelect) {
+    formatSelect.hidden = true;
+    formatSelect.replaceChildren();
+  }
   syncPlayingRow();
 }
 
@@ -356,10 +423,16 @@ function stopImportPolling() {
 
 function startImportPolling() {
   stopImportPolling();
-  if (!signedIn || currentPage !== "imports") return;
+  if (!signedIn || currentPage !== "library") return;
   importPollTimer = setInterval(() => {
-    if (signedIn && currentPage === "imports" && !document.hidden)
+    if (
+      signedIn &&
+      currentPage === "library" &&
+      $("tab-library-imports")?.getAttribute("aria-selected") === "true" &&
+      !document.hidden
+    ) {
       void loadImports();
+    }
   }, 3000);
 }
 
@@ -367,7 +440,9 @@ function pathToPage(pathname) {
   const clean = pathname.replace(/\/+$/, "");
   if (clean === "/admin") return "overview";
   const match = /^\/admin\/([a-z]+)$/.exec(clean);
-  if (match && Object.hasOwn(pageTitles, match[1])) return match[1];
+  if (!match) return null;
+  if (Object.hasOwn(pageTitles, match[1])) return match[1];
+  if (Object.hasOwn(subTabRoutes, match[1])) return match[1];
   return null;
 }
 
@@ -375,7 +450,9 @@ function pageToPath(targetPage) {
   return targetPage === "overview" ? "/admin" : `/admin/${targetPage}`;
 }
 
-function navigateTo(targetPage, { push = true } = {}) {
+function navigateTo(targetRoute, { push = true, tab = null } = {}) {
+  const sub = subTabRoutes[targetRoute];
+  const targetPage = sub ? sub.page : targetRoute;
   if (!Object.hasOwn(pageTitles, targetPage)) return;
   currentPage = targetPage;
   document.body.dataset.currentPage = targetPage;
@@ -394,12 +471,23 @@ function navigateTo(targetPage, { push = true } = {}) {
 
   closeDrawer();
 
-  const nextPath = pageToPath(targetPage);
-  if (push && location.pathname !== nextPath) {
-    history.pushState({ page: targetPage }, "", nextPath);
+  const tabConfig = pageTabs[targetPage];
+  const resolvedSlug =
+    (tab && tabConfig?.tabs[tab] ? tab : null) ||
+    sub?.slug ||
+    tabConfig?.default ||
+    null;
+
+  if (resolvedSlug && tabConfig?.tabs[resolvedSlug]) {
+    activateTab(tabConfig.tabs[resolvedSlug], { syncUrl: false });
   }
 
-  if (targetPage === "imports") startImportPolling();
+  const nextUrl = pageTabUrl(targetPage, resolvedSlug);
+  if (push && `${location.pathname}${location.search}` !== nextUrl) {
+    history.pushState({ page: targetPage, tab: resolvedSlug }, "", nextUrl);
+  }
+
+  if (targetPage === "library") startImportPolling();
   else stopImportPolling();
 
   if (!signedIn) return;
@@ -421,11 +509,7 @@ function navigateTo(targetPage, { push = true } = {}) {
       trackSource = "";
       trackSort = "recent";
       updateClearFilters();
-    }
-    void loadTracks();
-  }
-  if (targetPage === "imports") {
-    if (firstVisit) {
+
       $("link-form").reset();
       $("import-list").replaceChildren();
       $("import-empty").hidden = false;
@@ -434,11 +518,15 @@ function navigateTo(targetPage, { push = true } = {}) {
       importSnapshot = "";
       importPage = 1;
     }
-    void loadImports();
+    void loadTracks();
+    if (resolvedSlug === "imports") void loadImports();
   }
   if (targetPage === "overview" || targetPage === "system") {
     if (firstVisit && !$("health-grid").querySelector(".health-cell")) {
       $("health-grid").replaceChildren(
+        node("p", "muted", "Checking services…"),
+      );
+      $("overview-health-grid")?.replaceChildren(
         node("p", "muted", "Checking services…"),
       );
       $("status-checked").hidden = true;
@@ -453,30 +541,548 @@ function navigateTo(targetPage, { push = true } = {}) {
   );
 }
 
-const setupStepTitles = {
-  1: "Step 1 of 4 · Admin account",
-  2: "Step 2 of 4 · Connection & limits",
-  3: "Step 3 of 4 · Song Radio",
-  4: "Step 4 of 4 · Providers & lyrics",
+const TRANSCODE_FORMATS = [
+  { value: "opus", label: "Opus (.opus)" },
+  { value: "aac", label: "AAC (.m4a)" },
+  { value: "mp3", label: "MP3 (.mp3)" },
+  { value: "flac", label: "FLAC (.flac)" },
+];
+
+const DEFAULT_TRANSCODE_TARGET = {
+  format: "opus",
+  qualityMode: "bitrate",
+  bitrateKbps: 128,
+  sampleRate: 0,
 };
-let setupStep = 1;
+
+const LYRICS_PROVIDERS_META = [
+  { id: "lrc-red", label: "LRC.Red" },
+  { id: "betterlyrics", label: "Better Lyrics" },
+  { id: "lrclib", label: "LRCLIB" },
+];
+
+function defaultTargetForFormat(format) {
+  if (format === "flac") {
+    return { format: "flac", qualityMode: "lossless", compressionLevel: 5, sampleRate: 0 };
+  }
+  if (format === "mp3") {
+    return { format: "mp3", qualityMode: "vbr", vbrQuality: 2, sampleRate: 0 };
+  }
+  if (format === "aac") {
+    return { format: "aac", qualityMode: "bitrate", bitrateKbps: 192, sampleRate: 0 };
+  }
+  return { format: "opus", qualityMode: "bitrate", bitrateKbps: 128, sampleRate: 0 };
+}
+
+function renderTargetRow(root, target) {
+  const row = node("div", "transcode-target-row");
+
+  const formatField = node("div", "field");
+  formatField.append(node("label", "", "Format"));
+  const formatSelect = document.createElement("select");
+  formatSelect.dataset.targetField = "format";
+  for (const opt of TRANSCODE_FORMATS) {
+    const o = document.createElement("option");
+    o.value = opt.value;
+    o.textContent = opt.label;
+    formatSelect.append(o);
+  }
+  formatSelect.value = target.format || "opus";
+  formatField.append(formatSelect);
+
+  const modeField = node("div", "field");
+  modeField.append(node("label", "", "Quality mode"));
+  const modeSelect = document.createElement("select");
+  modeSelect.dataset.targetField = "qualityMode";
+  modeField.append(modeSelect);
+
+  const valueField = node("div", "field");
+  const valueLabel = node("label", "", "Quality");
+  const valueSelect = document.createElement("select");
+  valueSelect.dataset.targetField = "qualityValue";
+  valueField.append(valueLabel, valueSelect);
+
+  const srField = node("div", "field");
+  srField.append(node("label", "", "Sample rate"));
+  const srSelect = document.createElement("select");
+  srSelect.dataset.targetField = "sampleRate";
+  for (const [val, text] of [
+    ["0", "Keep original"],
+    ["44100", "44.1 kHz"],
+    ["48000", "48 kHz"],
+  ]) {
+    const o = document.createElement("option");
+    o.value = val;
+    o.textContent = text;
+    srSelect.append(o);
+  }
+  srSelect.value = String(target.sampleRate ?? 0);
+  srField.append(srSelect);
+
+  const removeBtn = node("button", "button quiet", "Remove");
+  removeBtn.type = "button";
+  removeBtn.dataset.targetRemove = "1";
+
+  function populateQualityControls(currentTarget) {
+    const fmt = formatSelect.value;
+    modeSelect.replaceChildren();
+    valueSelect.replaceChildren();
+
+    if (fmt === "flac") {
+      modeField.hidden = true;
+      valueLabel.textContent = "Compression";
+      for (let lvl = 0; lvl <= 8; lvl++) {
+        const o = document.createElement("option");
+        o.value = String(lvl);
+        o.textContent = lvl === 5 ? `${lvl} (default)` : String(lvl);
+        valueSelect.append(o);
+      }
+      valueSelect.value = String(currentTarget.compressionLevel ?? 5);
+      return;
+    }
+
+    if (fmt === "opus") {
+      modeField.hidden = true;
+      valueLabel.textContent = "Bitrate";
+      for (const kbps of [64, 96, 128, 160, 192, 256]) {
+        const o = document.createElement("option");
+        o.value = String(kbps);
+        o.textContent = `${kbps} kbps`;
+        valueSelect.append(o);
+      }
+      valueSelect.value = String(currentTarget.bitrateKbps ?? 128);
+      return;
+    }
+
+    modeField.hidden = false;
+    for (const [val, text] of [
+      ["vbr", "VBR"],
+      ["bitrate", "Fixed bitrate"],
+    ]) {
+      const o = document.createElement("option");
+      o.value = val;
+      o.textContent = text;
+      modeSelect.append(o);
+    }
+    const qMode =
+      currentTarget.qualityMode === "vbr" ||
+      currentTarget.qualityMode === "bitrate"
+        ? currentTarget.qualityMode
+        : fmt === "mp3"
+          ? "vbr"
+          : "bitrate";
+    modeSelect.value = qMode;
+
+    if (qMode === "vbr") {
+      valueLabel.textContent = "VBR quality";
+      const presets =
+        fmt === "mp3"
+          ? [
+              ["0", "V0 (~245 kbps)"],
+              ["2", "V2 (~190 kbps)"],
+              ["4", "V4 (~165 kbps)"],
+              ["6", "V6 (~115 kbps)"],
+            ]
+          : [
+              ["5", "5 (highest)"],
+              ["4", "4 (high)"],
+              ["3", "3 (balanced)"],
+              ["2", "2 (medium)"],
+              ["1", "1 (compact)"],
+            ];
+      for (const [val, text] of presets) {
+        const o = document.createElement("option");
+        o.value = val;
+        o.textContent = text;
+        valueSelect.append(o);
+      }
+      valueSelect.value = String(
+        currentTarget.vbrQuality ?? (fmt === "mp3" ? 2 : 3),
+      );
+    } else {
+      valueLabel.textContent = "Bitrate";
+      for (const kbps of [128, 160, 192, 256, 320]) {
+        const o = document.createElement("option");
+        o.value = String(kbps);
+        o.textContent = `${kbps} kbps`;
+        valueSelect.append(o);
+      }
+      valueSelect.value = String(currentTarget.bitrateKbps ?? 192);
+    }
+  }
+
+  populateQualityControls(target);
+
+  formatSelect.addEventListener("change", () => {
+    populateQualityControls(defaultTargetForFormat(formatSelect.value));
+    syncTargetBuilderButtons(root);
+  });
+  modeSelect.addEventListener("change", () => {
+    populateQualityControls({
+      format: formatSelect.value,
+      qualityMode: modeSelect.value,
+    });
+  });
+  removeBtn.addEventListener("click", () => {
+    row.remove();
+    syncTargetBuilderButtons(root);
+  });
+
+  row.append(formatField, modeField, valueField, srField, removeBtn);
+  return row;
+}
+
+function syncTargetBuilderButtons(root) {
+  const form = root.closest("form, [data-setup-step]");
+  const mode = form?.querySelector('[name="transcodeMode"]')?.value || "variant";
+  const rows = [...root.querySelectorAll(".transcode-target-row")];
+  if (mode === "replace" && rows.length > 1) {
+    for (let i = 1; i < rows.length; i++) rows[i].remove();
+  }
+  const remaining = [...root.querySelectorAll(".transcode-target-row")];
+  for (const row of remaining) {
+    const btn = row.querySelector("[data-target-remove]");
+    if (btn) btn.hidden = remaining.length <= 1;
+  }
+  const addBtn = root.querySelector("[data-target-add]");
+  if (addBtn) {
+    addBtn.hidden = mode === "replace" || remaining.length >= 12;
+  }
+}
+
+function getTargetProfileKey(target) {
+  const base =
+    target.format === "flac"
+      ? `flac-c${target.compressionLevel ?? 5}`
+      : target.format === "opus"
+        ? `opus-${target.bitrateKbps ?? 128}k`
+        : target.format === "mp3"
+          ? target.qualityMode === "vbr"
+            ? `mp3-v${target.vbrQuality ?? 2}`
+            : `mp3-${target.bitrateKbps ?? 192}k`
+          : target.qualityMode === "vbr"
+            ? `aac-q${target.vbrQuality ?? 3}`
+            : `aac-${target.bitrateKbps ?? 192}k`;
+  return target.sampleRate && target.sampleRate > 0
+    ? `${base}-${target.sampleRate}hz`
+    : base;
+}
+
+function setTranscodeTargets(container, targets) {
+  const root = container?.querySelector("[data-transcode-targets-root]");
+  if (!root) return;
+  const list =
+    root.querySelector(".transcode-target-list") ||
+    (() => {
+      const heading = node("label", "", "Output targets");
+      const l = node("div", "transcode-target-list");
+      const addBtn = node("button", "button secondary", "+ Add target");
+      addBtn.type = "button";
+      addBtn.dataset.targetAdd = "1";
+      addBtn.addEventListener("click", () => {
+        const used = new Set(
+          [...l.querySelectorAll('[data-target-field="format"]')].map(
+            (s) => s.value,
+          ),
+        );
+        const nextFmt =
+          TRANSCODE_FORMATS.find((f) => !used.has(f.value))?.value || "mp3";
+        l.append(renderTargetRow(root, defaultTargetForFormat(nextFmt)));
+        syncTargetBuilderButtons(root);
+      });
+      root.replaceChildren(heading, l, addBtn);
+      return l;
+    })();
+
+  const items =
+    Array.isArray(targets) && targets.length > 0
+      ? targets
+      : [DEFAULT_TRANSCODE_TARGET];
+  list.replaceChildren(...items.map((t) => renderTargetRow(root, t)));
+  syncTargetBuilderButtons(root);
+}
+
+function readTranscodeTargets(container) {
+  const root = container?.querySelector("[data-transcode-targets-root]");
+  if (!root) return [DEFAULT_TRANSCODE_TARGET];
+  const seen = new Set();
+  const targets = [];
+  for (const row of root.querySelectorAll(".transcode-target-row")) {
+    const format = row.querySelector('[data-target-field="format"]')?.value;
+    if (!format) continue;
+    const sampleRate = Number(
+      row.querySelector('[data-target-field="sampleRate"]')?.value || 0,
+    );
+    const qualityValue = Number(
+      row.querySelector('[data-target-field="qualityValue"]')?.value || 0,
+    );
+    let candidate;
+    if (format === "flac") {
+      candidate = {
+        format,
+        qualityMode: "lossless",
+        compressionLevel: qualityValue,
+        sampleRate,
+      };
+    } else if (format === "opus") {
+      candidate = {
+        format,
+        qualityMode: "bitrate",
+        bitrateKbps: qualityValue || 128,
+        sampleRate,
+      };
+    } else {
+      const qualityMode =
+        row.querySelector('[data-target-field="qualityMode"]')?.value ||
+        "bitrate";
+      if (qualityMode === "vbr") {
+        candidate = {
+          format,
+          qualityMode: "vbr",
+          vbrQuality: qualityValue,
+          sampleRate,
+        };
+      } else {
+        candidate = {
+          format,
+          qualityMode: "bitrate",
+          bitrateKbps: qualityValue || 192,
+          sampleRate,
+        };
+      }
+    }
+    const profile = getTargetProfileKey(candidate);
+    if (seen.has(profile)) continue;
+    seen.add(profile);
+    targets.push(candidate);
+  }
+  return targets.length > 0 ? targets : [DEFAULT_TRANSCODE_TARGET];
+}
+
+function setLyricsProviders(container, providers) {
+  const root = container?.querySelector("[data-lyrics-providers-root]");
+  if (!root) return;
+  const enabledSet = new Set(
+    Array.isArray(providers)
+      ? providers
+      : LYRICS_PROVIDERS_META.map((p) => p.id),
+  );
+  const orderedIds = [
+    ...(Array.isArray(providers) ? providers : []),
+    ...LYRICS_PROVIDERS_META.map((p) => p.id),
+  ].filter((id, idx, arr) => arr.indexOf(id) === idx);
+
+  const label = node("label", "", "Lyrics sources & priority");
+  const list = node("div", "lyrics-provider-list");
+
+  function syncMoveButtons() {
+    const rows = [...list.querySelectorAll(".lyrics-provider-row")];
+    rows.forEach((r, i) => {
+      const up = r.querySelector("[data-provider-up]");
+      const down = r.querySelector("[data-provider-down]");
+      if (up) up.disabled = i === 0;
+      if (down) down.disabled = i === rows.length - 1;
+    });
+  }
+
+  for (const id of orderedIds) {
+    const meta = LYRICS_PROVIDERS_META.find((p) => p.id === id);
+    if (!meta) continue;
+    const row = node("div", "lyrics-provider-row");
+    row.dataset.providerId = id;
+
+    const checkLabel = node("label", "checkbox-field");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = enabledSet.has(id);
+    checkLabel.append(cb, node("span", "", meta.label));
+
+    const actions = node("div", "lyrics-provider-actions");
+    const upBtn = node("button", "button quiet", "↑");
+    upBtn.type = "button";
+    upBtn.title = `Move ${meta.label} up`;
+    upBtn.dataset.providerUp = "1";
+    upBtn.addEventListener("click", () => {
+      if (row.previousElementSibling) {
+        list.insertBefore(row, row.previousElementSibling);
+        syncMoveButtons();
+      }
+    });
+
+    const downBtn = node("button", "button quiet", "↓");
+    downBtn.type = "button";
+    downBtn.title = `Move ${meta.label} down`;
+    downBtn.dataset.providerDown = "1";
+    downBtn.addEventListener("click", () => {
+      if (row.nextElementSibling) {
+        list.insertBefore(row.nextElementSibling, row);
+        syncMoveButtons();
+      }
+    });
+
+    actions.append(upBtn, downBtn);
+    row.append(checkLabel, actions);
+    list.append(row);
+  }
+
+  syncMoveButtons();
+  root.replaceChildren(label, list);
+}
+
+function readLyricsProviders(container) {
+  const root = container?.querySelector("[data-lyrics-providers-root]");
+  if (!root) return LYRICS_PROVIDERS_META.map((p) => p.id);
+  const result = [];
+  for (const row of root.querySelectorAll(".lyrics-provider-row")) {
+    const cb = row.querySelector('input[type="checkbox"]');
+    if (cb?.checked && row.dataset.providerId) {
+      result.push(row.dataset.providerId);
+    }
+  }
+  return result;
+}
+
+const PIPELINE_SETUP_STAGES = [
+  {
+    id: "transcode",
+    stepId: "stage:transcode",
+    title: "Format transcode",
+    collect(el, payload) {
+      const stepEl = document.querySelector('[data-setup-step="stage:transcode"]');
+      payload.transcodeMode = el.transcodeMode.value;
+      payload.transcodeTargets = readTranscodeTargets(stepEl);
+      payload.transcodeRule = el.transcodeRule.value;
+      if (el.transcodeMinBitrateKbps.value) {
+        payload.transcodeMinBitrateKbps = Number(
+          el.transcodeMinBitrateKbps.value,
+        );
+      }
+      if (el.transcodeSourceFormats.value.trim()) {
+        payload.transcodeSourceFormats = el.transcodeSourceFormats.value.trim();
+      }
+    },
+  },
+  {
+    id: "loudness_normalize",
+    stepId: "stage:loudness_normalize",
+    title: "Loudness normalization",
+    collect(el, payload) {
+      payload.loudnessMode = el.loudnessMode.value;
+      if (el.loudnessTargetLufs.value) {
+        payload.loudnessTargetLufs = Number(el.loudnessTargetLufs.value);
+      }
+      if (el.loudnessTruePeak.value) {
+        payload.loudnessTruePeak = Number(el.loudnessTruePeak.value);
+      }
+      if (el.loudnessLra.value) {
+        payload.loudnessLra = Number(el.loudnessLra.value);
+      }
+    },
+  },
+  {
+    id: "lyrics_fetch",
+    stepId: "stage:lyrics_fetch",
+    title: "Lyrics search & embed",
+    collect(el, payload) {
+      const stepEl = document.querySelector(
+        '[data-setup-step="stage:lyrics_fetch"]',
+      );
+      payload.lyricsProviders = readLyricsProviders(stepEl);
+      payload.lyricsEmbedInFile = el.lyricsEmbedInFile.checked;
+    },
+  },
+  {
+    id: "radio_index",
+    stepId: "stage:radio_index",
+    title: "Song Radio & genre indexing",
+    collect(el, payload) {
+      payload.radioModel = el.radioModel.value;
+      if (el.radioSliceSeconds.value) {
+        payload.radioSliceSeconds = Number(el.radioSliceSeconds.value);
+      }
+    },
+  },
+];
+
+function syncConditionalPipelineFields(container) {
+  if (!container) return;
+  const rule = container.querySelector('[name="transcodeRule"]')?.value;
+
+  const minBitrateRow = container.querySelector(
+    "[data-transcode-min-bitrate-row]",
+  );
+  if (minBitrateRow) minBitrateRow.hidden = rule !== "above_bitrate";
+
+  const sourcesRow = container.querySelector("[data-transcode-sources-row]");
+  if (sourcesRow) sourcesRow.hidden = rule !== "source_formats";
+
+  const targetsRoot = container.querySelector("[data-transcode-targets-root]");
+  if (targetsRoot) syncTargetBuilderButtons(targetsRoot);
+}
+
+const SETUP_STEP_TITLES = {
+  account: "Admin account",
+  connection: "Connection & limits",
+  pipeline: "Processing pipeline",
+  providers: "Providers & lyrics",
+};
+
+let setupStep = "account";
 const skippedSetupSteps = new Set();
 
-function setSetupStep(step) {
-  setupStep = step;
+function getSelectedPipelineStages() {
+  const form = $("setup-form");
+  if (!form || skippedSetupSteps.has("pipeline")) return [];
+  const inputs = form.querySelectorAll('input[name="pipelineStages"]');
+  const selected = [];
+  for (const input of inputs) {
+    if (input.checked) selected.push(input.value);
+  }
+  return selected;
+}
+
+function getActiveSetupSteps() {
+  const steps = ["account", "connection", "pipeline"];
+  const selected = new Set(getSelectedPipelineStages());
+  for (const stage of PIPELINE_SETUP_STAGES) {
+    if (selected.has(stage.id)) steps.push(stage.stepId);
+  }
+  steps.push("providers");
+  return steps;
+}
+
+function getSetupStepTitle(stepId) {
+  if (SETUP_STEP_TITLES[stepId]) return SETUP_STEP_TITLES[stepId];
+  const stage = PIPELINE_SETUP_STAGES.find((s) => s.stepId === stepId);
+  return stage ? stage.title : "";
+}
+
+function updateSetupProgressBar() {
+  const steps = getActiveSetupSteps();
+  const total = steps.length;
+  const idx = Math.max(0, steps.indexOf(setupStep));
+  const label = $("setup-step-label");
+  if (label) {
+    const title = getSetupStepTitle(setupStep);
+    label.textContent = `Step ${idx + 1} of ${total}${title ? ` · ${title}` : ""}`;
+  }
+  const progress = $("setup-progress");
+  if (progress) {
+    progress.max = total;
+    progress.value = idx + 1;
+  }
+}
+
+function setSetupStep(stepId) {
+  setupStep = stepId;
   for (const panel of document.querySelectorAll("[data-setup-step]")) {
-    const isCurrent = Number(panel.dataset.setupStep) === step;
+    const isCurrent = panel.dataset.setupStep === stepId;
     panel.hidden = !isCurrent;
     if (isCurrent) {
       panel.querySelector("h2")?.focus();
     }
   }
-  if ($("setup-step-label")) {
-    $("setup-step-label").textContent = setupStepTitles[step] || "";
-  }
-  if ($("setup-progress")) {
-    $("setup-progress").value = step;
-  }
+  updateSetupProgressBar();
   feedback("setup-feedback");
 }
 
@@ -487,7 +1093,13 @@ function showSetup() {
   loadedPages.clear();
   stopImportPolling();
   skippedSetupSteps.clear();
-  setSetupStep(1);
+  setTranscodeTargets($("setup-form"), [DEFAULT_TRANSCODE_TARGET]);
+  setLyricsProviders(
+    $("setup-form"),
+    LYRICS_PROVIDERS_META.map((p) => p.id),
+  );
+  syncConditionalPipelineFields($("setup-form"));
+  setSetupStep("account");
   $("topbar").hidden = true;
   $("dashboard").hidden = true;
   $("sign-in").hidden = true;
@@ -535,6 +1147,7 @@ function showDashboard(user) {
   document.dispatchEvent(new CustomEvent("admin-ready", { detail: user }));
   navigateTo(pathToPage(location.pathname) || currentPage || "overview", {
     push: false,
+    tab: new URLSearchParams(location.search).get("tab"),
   });
 }
 
@@ -597,16 +1210,23 @@ async function loadHealth() {
       );
     }
     $("health-grid").replaceChildren(...cells);
+    $("overview-health-grid")?.replaceChildren(
+      ...cells.map((cell) => cell.cloneNode(true)),
+    );
     const now = new Date();
     const checked = $("status-checked");
     checked.dateTime = now.toISOString();
     checked.textContent = `Checked ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
     checked.hidden = false;
   } catch (error) {
-    if (version === sessionVersion)
+    if (version === sessionVersion) {
       $("health-grid").replaceChildren(
         node("p", "feedback error", error.message),
       );
+      $("overview-health-grid")?.replaceChildren(
+        node("p", "feedback error", error.message),
+      );
+    }
   } finally {
     setBusy(refresh, false);
   }
@@ -751,7 +1371,12 @@ function formatDuration(duration) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function preview(track) {
+function previewUrlFor(trackId, format) {
+  const base = `/admin/api/tracks/${encodeURIComponent(trackId)}/preview`;
+  return format ? `${base}?format=${encodeURIComponent(format)}` : base;
+}
+
+function preview(track, format = "") {
   $("preview-title").textContent = track.displayTitle;
   const artist = $("preview-artist");
   artist.textContent = track.artist || "";
@@ -765,11 +1390,56 @@ function preview(track) {
   $("preview").hidden = false;
   document.body.classList.add("has-preview");
   previewId = track.id;
+  previewTrackObj = track;
   syncPlayingRow();
+
+  const formatSelect = $("preview-format");
+  if (formatSelect) {
+    const variants = Array.isArray(track.variants) ? track.variants : [];
+    if (variants.length > 0) {
+      formatSelect.replaceChildren();
+      const origOpt = document.createElement("option");
+      origOpt.value = "";
+      origOpt.textContent = `Original (${(track.format || "audio").toUpperCase()})`;
+      formatSelect.append(origOpt);
+      for (const v of variants) {
+        const opt = document.createElement("option");
+        const key = v.profile || v.format;
+        opt.value = key;
+        const kbps = v.bitrate ? ` · ${Math.round(v.bitrate / 1000)}k` : "";
+        opt.textContent = `${key.toUpperCase()}${kbps}`;
+        formatSelect.append(opt);
+      }
+      formatSelect.value = format || "";
+      formatSelect.hidden = false;
+    } else {
+      formatSelect.hidden = true;
+      formatSelect.replaceChildren();
+    }
+  }
+
   const player = $("player");
-  player.src = `/admin/api/tracks/${encodeURIComponent(track.id)}/preview`;
+  player.src = previewUrlFor(track.id, format);
   player.play().catch(() => {});
 }
+
+$("preview-format")?.addEventListener("change", (event) => {
+  if (!previewId) return;
+  const player = $("player");
+  const wasPlaying = !player.paused;
+  const resumeAt = Number.isFinite(player.currentTime) ? player.currentTime : 0;
+  const nextSrc = previewUrlFor(previewId, event.currentTarget.value);
+  player.src = nextSrc;
+  const onLoaded = () => {
+    player.removeEventListener("loadedmetadata", onLoaded);
+    if (resumeAt > 0 && Number.isFinite(player.duration) && resumeAt < player.duration) {
+      player.currentTime = resumeAt;
+    }
+    if (wasPlaying) player.play().catch(() => {});
+  };
+  player.addEventListener("loadedmetadata", onLoaded);
+  player.load();
+});
 
 function openTrackDialog(track) {
   activeTrack = track;
@@ -799,11 +1469,18 @@ function trackRow(track) {
   text.append(node("span", "track-title", track.displayTitle));
   if (track.artist) text.append(node("span", "track-artist", track.artist));
   const duration = formatDuration(track.duration);
+  const variants = Array.isArray(track.variants) ? track.variants : [];
+  const allFormats = [
+    track.format,
+    ...variants.map((v) => (v.profile || v.format).toUpperCase()),
+  ]
+    .filter(Boolean)
+    .join(" / ");
   text.append(
     node(
       "span",
       "track-detail-compact",
-      [track.source, track.format, duration].filter(Boolean).join(" · "),
+      [track.source, allFormats, duration].filter(Boolean).join(" · "),
     ),
   );
   cell.append(thumb, text);
@@ -813,7 +1490,45 @@ function trackRow(track) {
   sourceCell.append(node("span", "badge", track.source));
 
   const formatCell = node("td", "track-detail");
-  formatCell.append(node("span", "tag", track.format || "—"));
+  const formatTags = node("div", "format-tags");
+  const primaryBtn = document.createElement("button");
+  primaryBtn.type = "button";
+  primaryBtn.className = "tag variant-tag";
+  primaryBtn.textContent = (track.format || "—").toUpperCase();
+  primaryBtn.title = `Preview original (${primaryBtn.textContent})`;
+  primaryBtn.addEventListener("click", () => preview(track));
+  formatTags.append(primaryBtn);
+
+  for (const v of variants) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tag variant-tag";
+    const key = v.profile || v.format;
+    btn.textContent = key.toUpperCase();
+    const details = [
+      v.bitrate ? `${Math.round(v.bitrate / 1000)} kbps` : null,
+      v.size ? `${(v.size / 1048576).toFixed(1)} MB` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    btn.title = details
+      ? `Preview ${btn.textContent} (${details})`
+      : `Preview ${btn.textContent}`;
+    btn.addEventListener("click", () => preview(track, key));
+    formatTags.append(btn);
+  }
+  if (track.hasLyrics) {
+    const lyricsBtn = document.createElement("button");
+    lyricsBtn.type = "button";
+    lyricsBtn.className = "tag lyrics-tag";
+    lyricsBtn.textContent = "LRC";
+    lyricsBtn.title = track.lyricsSource
+      ? `View lyrics (${track.lyricsSource})`
+      : "View lyrics";
+    lyricsBtn.addEventListener("click", () => openTrackTools(track, "lyrics"));
+    formatTags.append(lyricsBtn);
+  }
+  formatCell.append(formatTags);
 
   const actions = node("td", "actions-col");
   const controls = node("div", "track-actions");
@@ -886,12 +1601,17 @@ document.addEventListener("click", (event) => {
   const targetPage = pathToPage(url.pathname);
   if (!targetPage) return;
   event.preventDefault();
-  navigateTo(targetPage);
+  navigateTo(targetPage, { tab: url.searchParams.get("tab") });
 });
 
 window.addEventListener("popstate", () => {
   const targetPage = pathToPage(location.pathname);
-  if (targetPage) navigateTo(targetPage, { push: false });
+  if (targetPage) {
+    navigateTo(targetPage, {
+      push: false,
+      tab: new URLSearchParams(location.search).get("tab"),
+    });
+  }
 });
 
 function validateSetupStepOne() {
@@ -920,9 +1640,11 @@ function validateSetupStepOne() {
 async function submitSetup(submitter, { skipRemaining = false } = {}) {
   const form = $("setup-form");
   if (!form || !validateSetupStepOne()) return;
+  const activeSteps = getActiveSetupSteps();
   if (skipRemaining) {
-    for (let s = setupStep; s <= 4; s++) {
-      if (s > 1) skippedSetupSteps.add(s);
+    const startIdx = Math.max(1, activeSteps.indexOf(setupStep));
+    for (let i = startIdx; i < activeSteps.length; i++) {
+      skippedSetupSteps.add(activeSteps[i]);
     }
   }
   const el = form.elements;
@@ -930,7 +1652,7 @@ async function submitSetup(submitter, { skipRemaining = false } = {}) {
     username: el.username.value.trim(),
     password: el.password.value,
   };
-  if (!skippedSetupSteps.has(2)) {
+  if (!skippedSetupSteps.has("connection")) {
     if (el.corsOrigin.value.trim()) payload.corsOrigin = el.corsOrigin.value.trim();
     if (el.ytdlpServiceUrl.value.trim()) {
       payload.ytdlpServiceUrl = el.ytdlpServiceUrl.value.trim();
@@ -938,14 +1660,14 @@ async function submitSetup(submitter, { skipRemaining = false } = {}) {
     if (el.maxFileSizeMb.value) payload.maxFileSizeMb = Number(el.maxFileSizeMb.value);
     if (el.maxImageSizeMb.value) payload.maxImageSizeMb = Number(el.maxImageSizeMb.value);
   }
-  if (!skippedSetupSteps.has(3)) {
-    payload.radioModel = el.radioModel.value;
-    payload.radioAutoIndex = el.radioAutoIndex.checked;
-    if (el.radioSliceSeconds.value) {
-      payload.radioSliceSeconds = Number(el.radioSliceSeconds.value);
-    }
+  const enabledStages = getSelectedPipelineStages();
+  payload.pipelineEnabledStages = enabledStages;
+  for (const stage of PIPELINE_SETUP_STAGES) {
+    if (!enabledStages.includes(stage.id)) continue;
+    if (skippedSetupSteps.has(stage.stepId)) continue;
+    stage.collect(el, payload);
   }
-  if (!skippedSetupSteps.has(4)) {
+  if (!skippedSetupSteps.has("providers")) {
     if (el.tidalProxyListUrl.value.trim()) {
       payload.tidalProxyListUrl = el.tidalProxyListUrl.value.trim();
     }
@@ -970,18 +1692,44 @@ async function submitSetup(submitter, { skipRemaining = false } = {}) {
   }
 }
 
+$("setup-form")?.addEventListener("change", (event) => {
+  const input = event.target;
+  if (input?.name === "pipelineStages") {
+    skippedSetupSteps.delete("pipeline");
+    updateSetupProgressBar();
+  }
+  syncConditionalPipelineFields($("setup-form"));
+});
+
 $("setup-form")?.addEventListener("click", (event) => {
   const btn = event.target.closest("button");
   if (!btn) return;
+  const steps = getActiveSetupSteps();
+  const idx = steps.indexOf(setupStep);
   if (btn.hasAttribute("data-setup-next")) {
-    if (setupStep === 1 && !validateSetupStepOne()) return;
+    if (setupStep === "account" && !validateSetupStepOne()) return;
     skippedSetupSteps.delete(setupStep);
-    if (setupStep < 4) setSetupStep(setupStep + 1);
+    const updatedSteps = getActiveSetupSteps();
+    const updatedIdx = updatedSteps.indexOf(setupStep);
+    if (updatedIdx >= 0 && updatedIdx < updatedSteps.length - 1) {
+      setSetupStep(updatedSteps[updatedIdx + 1]);
+    }
   } else if (btn.hasAttribute("data-setup-skip")) {
     skippedSetupSteps.add(setupStep);
-    if (setupStep < 4) setSetupStep(setupStep + 1);
+    if (setupStep === "pipeline") {
+      for (const input of $("setup-form").querySelectorAll(
+        'input[name="pipelineStages"]',
+      )) {
+        input.checked = false;
+      }
+    }
+    const updatedSteps = getActiveSetupSteps();
+    const updatedIdx = updatedSteps.indexOf(setupStep);
+    if (updatedIdx >= 0 && updatedIdx < updatedSteps.length - 1) {
+      setSetupStep(updatedSteps[updatedIdx + 1]);
+    }
   } else if (btn.hasAttribute("data-setup-prev")) {
-    if (setupStep > 1) setSetupStep(setupStep - 1);
+    if (idx > 0) setSetupStep(steps[idx - 1]);
   } else if (btn.hasAttribute("data-setup-finish-skip")) {
     void submitSetup(btn, { skipRemaining: true });
   }
@@ -989,7 +1737,7 @@ $("setup-form")?.addEventListener("click", (event) => {
 
 $("setup-form")?.addEventListener("submit", (event) => {
   event.preventDefault();
-  skippedSetupSteps.delete(4);
+  skippedSetupSteps.delete("providers");
   void submitSetup(event.submitter);
 });
 

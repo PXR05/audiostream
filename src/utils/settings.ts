@@ -2,8 +2,54 @@ import { db } from "../db";
 import { serverSettings } from "../db/schema";
 
 export type RadioModelOption = "effnet" | "musicnn" | "clap";
+export type TranscodeModeOption = "replace" | "variant";
+export type TranscodeFormatOption = "opus" | "aac" | "mp3" | "flac";
+export type TranscodeQualityMode = "bitrate" | "vbr" | "lossless";
+export interface TranscodeTarget {
+  format: TranscodeFormatOption;
+  qualityMode: TranscodeQualityMode;
+  bitrateKbps?: number;
+  vbrQuality?: number;
+  compressionLevel?: number;
+  sampleRate?: number;
+}
+export const LYRICS_PROVIDER_IDS = [
+  "lrc-red",
+  "betterlyrics",
+  "lrclib",
+] as const;
+export type LyricsProviderId = (typeof LYRICS_PROVIDER_IDS)[number];
+export type TranscodeRuleOption =
+  | "all"
+  | "lossless_only"
+  | "above_bitrate"
+  | "source_formats";
+export type LoudnessModeOption = "replaygain" | "loudnorm";
+
+export const PIPELINE_STAGE_IDS = [
+  "transcode",
+  "loudness_normalize",
+  "lyrics_fetch",
+  "radio_index",
+] as const;
+export type PipelineStageId = (typeof PIPELINE_STAGE_IDS)[number];
 
 export interface ServerSettings {
+  pipelineEnabledStages: PipelineStageId[];
+  transcodeTargets: TranscodeTarget[];
+  transcodeMode: TranscodeModeOption;
+  transcodeFormat: TranscodeFormatOption;
+  transcodeBitrateKbps: number;
+  transcodeRule: TranscodeRuleOption;
+  transcodeMinBitrateKbps: number;
+  transcodeSourceFormats: string;
+  transcodeSampleRate: number;
+  loudnessMode: LoudnessModeOption;
+  loudnessTargetLufs: number;
+  loudnessTruePeak: number;
+  loudnessLra: number;
+  lyricsProviders: LyricsProviderId[];
+  lyricsEmbedInFile: boolean;
   radioModel: RadioModelOption;
   radioAutoIndex: boolean;
   radioSliceSeconds: number;
@@ -25,6 +71,21 @@ export interface ServerSettings {
 }
 
 const DB_KEYS: Record<keyof ServerSettings, string> = {
+  pipelineEnabledStages: "pipeline_enabled_stages",
+  transcodeTargets: "transcode_targets",
+  transcodeMode: "transcode_mode",
+  transcodeFormat: "transcode_format",
+  transcodeBitrateKbps: "transcode_bitrate_kbps",
+  transcodeRule: "transcode_rule",
+  transcodeMinBitrateKbps: "transcode_min_bitrate_kbps",
+  transcodeSourceFormats: "transcode_source_formats",
+  transcodeSampleRate: "transcode_sample_rate",
+  loudnessMode: "loudness_mode",
+  loudnessTargetLufs: "loudness_target_lufs",
+  loudnessTruePeak: "loudness_true_peak",
+  loudnessLra: "loudness_lra",
+  lyricsProviders: "lyrics_providers",
+  lyricsEmbedInFile: "lyrics_embed_in_file",
   radioModel: "radio_model",
   radioAutoIndex: "radio_auto_index",
   radioSliceSeconds: "radio_slice_seconds",
@@ -46,6 +107,21 @@ const DB_KEYS: Record<keyof ServerSettings, string> = {
 };
 
 const ENV_KEYS: Record<keyof ServerSettings, string> = {
+  pipelineEnabledStages: "PIPELINE_ENABLED_STAGES",
+  transcodeTargets: "TRANSCODE_TARGETS",
+  transcodeMode: "TRANSCODE_MODE",
+  transcodeFormat: "TRANSCODE_FORMAT",
+  transcodeBitrateKbps: "TRANSCODE_BITRATE_KBPS",
+  transcodeRule: "TRANSCODE_RULE",
+  transcodeMinBitrateKbps: "TRANSCODE_MIN_BITRATE_KBPS",
+  transcodeSourceFormats: "TRANSCODE_SOURCE_FORMATS",
+  transcodeSampleRate: "TRANSCODE_SAMPLE_RATE",
+  loudnessMode: "LOUDNESS_MODE",
+  loudnessTargetLufs: "LOUDNESS_TARGET_LUFS",
+  loudnessTruePeak: "LOUDNESS_TRUE_PEAK",
+  loudnessLra: "LOUDNESS_LRA",
+  lyricsProviders: "LYRICS_PROVIDERS",
+  lyricsEmbedInFile: "LYRICS_EMBED_IN_FILE",
   radioModel: "RADIO_MODEL",
   radioAutoIndex: "RADIO_AUTO_INDEX",
   radioSliceSeconds: "RADIO_SLICE_SECONDS",
@@ -94,6 +170,202 @@ function parseRadioModel(raw: string | undefined): RadioModelOption {
   return "effnet";
 }
 
+function parseTranscodeMode(raw: string | undefined): TranscodeModeOption {
+  const v = (raw ?? "variant").trim().toLowerCase();
+  return v === "replace" ? "replace" : "variant";
+}
+
+function parseTranscodeFormat(raw: string | undefined): TranscodeFormatOption {
+  const v = (raw ?? "opus").trim().toLowerCase();
+  if (v === "opus" || v === "aac" || v === "mp3" || v === "flac") return v;
+  return "opus";
+}
+
+function parseTranscodeRule(raw: string | undefined): TranscodeRuleOption {
+  const v = (raw ?? "lossless_only").trim().toLowerCase();
+  if (
+    v === "all" ||
+    v === "lossless_only" ||
+    v === "above_bitrate" ||
+    v === "source_formats"
+  ) {
+    return v;
+  }
+  return "lossless_only";
+}
+
+function parseTranscodeSampleRate(raw: string | undefined): number {
+  const n = parseNumber(raw, 0, 0, 192000, true);
+  return n === 44100 || n === 48000 ? n : 0;
+}
+
+function parseLoudnessMode(raw: string | undefined): LoudnessModeOption {
+  const v = (raw ?? "replaygain").trim().toLowerCase();
+  return v === "loudnorm" ? "loudnorm" : "replaygain";
+}
+
+const VALID_LYRICS_PROVIDERS = new Set<string>(LYRICS_PROVIDER_IDS);
+
+export function parseLyricsProviders(
+  raw: string | undefined,
+): LyricsProviderId[] {
+  if (raw === undefined) return [...LYRICS_PROVIDER_IDS];
+  if (raw.trim() === "") return [];
+  const result: LyricsProviderId[] = [];
+  const seen = new Set<LyricsProviderId>();
+  for (const part of raw.split(",")) {
+    const id = part.trim().toLowerCase();
+    if (!VALID_LYRICS_PROVIDERS.has(id)) continue;
+    const providerId = id as LyricsProviderId;
+    if (!seen.has(providerId)) {
+      seen.add(providerId);
+      result.push(providerId);
+    }
+  }
+  return result;
+}
+
+export function normalizeTranscodeTarget(
+  input: Partial<TranscodeTarget> & { format?: string },
+): TranscodeTarget {
+  const format = parseTranscodeFormat(input.format);
+  const sampleRate = parseTranscodeSampleRate(
+    input.sampleRate !== undefined ? String(input.sampleRate) : undefined,
+  );
+  if (format === "flac") {
+    const compressionLevel = parseNumber(
+      input.compressionLevel !== undefined
+        ? String(input.compressionLevel)
+        : undefined,
+      5,
+      0,
+      8,
+      true,
+    );
+    return {
+      format,
+      qualityMode: "lossless",
+      compressionLevel,
+      sampleRate,
+    };
+  }
+  if (format === "opus") {
+    const bitrateKbps = parseNumber(
+      input.bitrateKbps !== undefined ? String(input.bitrateKbps) : undefined,
+      128,
+      64,
+      320,
+      true,
+    );
+    return {
+      format,
+      qualityMode: "bitrate",
+      bitrateKbps,
+      sampleRate,
+    };
+  }
+  if (format === "mp3") {
+    const qualityMode =
+      input.qualityMode === "bitrate" ? "bitrate" : "vbr";
+    if (qualityMode === "vbr") {
+      const vbrQuality = parseNumber(
+        input.vbrQuality !== undefined ? String(input.vbrQuality) : undefined,
+        2,
+        0,
+        9,
+        true,
+      );
+      return { format, qualityMode, vbrQuality, sampleRate };
+    }
+    const bitrateKbps = parseNumber(
+      input.bitrateKbps !== undefined ? String(input.bitrateKbps) : undefined,
+      192,
+      64,
+      320,
+      true,
+    );
+    return { format, qualityMode, bitrateKbps, sampleRate };
+  }
+  const qualityMode = input.qualityMode === "vbr" ? "vbr" : "bitrate";
+  if (qualityMode === "vbr") {
+    const vbrQuality = parseNumber(
+      input.vbrQuality !== undefined ? String(input.vbrQuality) : undefined,
+      3,
+      1,
+      5,
+      true,
+    );
+    return { format, qualityMode, vbrQuality, sampleRate };
+  }
+  const bitrateKbps = parseNumber(
+    input.bitrateKbps !== undefined ? String(input.bitrateKbps) : undefined,
+    192,
+    64,
+    320,
+    true,
+  );
+  return { format, qualityMode, bitrateKbps, sampleRate };
+}
+
+export function getTranscodeTargetProfile(target: TranscodeTarget): string {
+  const base =
+    target.format === "flac"
+      ? `flac-c${target.compressionLevel ?? 5}`
+      : target.format === "opus"
+        ? `opus-${target.bitrateKbps ?? 128}k`
+        : target.format === "mp3"
+          ? target.qualityMode === "vbr"
+            ? `mp3-v${target.vbrQuality ?? 2}`
+            : `mp3-${target.bitrateKbps ?? 192}k`
+          : target.qualityMode === "vbr"
+            ? `aac-q${target.vbrQuality ?? 3}`
+            : `aac-${target.bitrateKbps ?? 192}k`;
+  return target.sampleRate && target.sampleRate > 0
+    ? `${base}-${target.sampleRate}hz`
+    : base;
+}
+
+function normalizeTranscodeTargets(
+  items: Array<Partial<TranscodeTarget> & { format?: string }>,
+): TranscodeTarget[] {
+  const seen = new Set<string>();
+  const result: TranscodeTarget[] = [];
+  for (const item of items) {
+    const normalized = normalizeTranscodeTarget(item);
+    const profile = getTranscodeTargetProfile(normalized);
+    if (!seen.has(profile)) {
+      seen.add(profile);
+      result.push(normalized);
+    }
+  }
+  return result;
+}
+
+function parseTranscodeTargets(
+  raw: string | undefined,
+  fallbackFormat: TranscodeFormatOption,
+  fallbackBitrate: number,
+  fallbackSampleRate: number,
+): TranscodeTarget[] {
+  if (raw !== undefined && raw.trim() !== "") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const normalized = normalizeTranscodeTargets(parsed);
+        if (normalized.length > 0) return normalized;
+      }
+    } catch {}
+  }
+  return [
+    normalizeTranscodeTarget({
+      format: fallbackFormat,
+      qualityMode: fallbackFormat === "flac" ? "lossless" : "bitrate",
+      bitrateKbps: fallbackBitrate,
+      sampleRate: fallbackSampleRate,
+    }),
+  ];
+}
+
 function parseBool(raw: string | undefined, fallback: boolean): boolean {
   if (raw === undefined || raw.trim() === "") return fallback;
   const v = raw.trim().toLowerCase();
@@ -102,10 +374,73 @@ function parseBool(raw: string | undefined, fallback: boolean): boolean {
   return fallback;
 }
 
+const VALID_PIPELINE_STAGES = new Set<string>(PIPELINE_STAGE_IDS);
+
+function parsePipelineStages(raw: string | undefined): PipelineStageId[] {
+  if (!raw) return [];
+  const result: PipelineStageId[] = [];
+  const seen = new Set<PipelineStageId>();
+  for (const part of raw.split(",")) {
+    const id = part.trim().toLowerCase();
+    if (!VALID_PIPELINE_STAGES.has(id)) continue;
+    const stageId = id as PipelineStageId;
+    if (!seen.has(stageId)) {
+      seen.add(stageId);
+      result.push(stageId);
+    }
+  }
+  return result;
+}
+
+export function isPipelineStageEnabled(stage: PipelineStageId): boolean {
+  return getServerSettings().pipelineEnabledStages.includes(stage);
+}
+
 export function getServerSettings(): ServerSettings {
+  const rawStages = rawValue("pipelineEnabledStages");
+  const pipelineEnabledStages: PipelineStageId[] =
+    rawStages !== undefined
+      ? parsePipelineStages(rawStages)
+      : parseBool(rawValue("radioAutoIndex"), false)
+        ? ["radio_index"]
+        : [];
+
+  const transcodeFormat = parseTranscodeFormat(rawValue("transcodeFormat"));
+  const transcodeBitrateKbps = parseNumber(
+    rawValue("transcodeBitrateKbps"),
+    128,
+    64,
+    320,
+    true,
+  );
+  const transcodeSampleRate = parseTranscodeSampleRate(
+    rawValue("transcodeSampleRate"),
+  );
+  const transcodeTargets = parseTranscodeTargets(
+    rawValue("transcodeTargets"),
+    transcodeFormat,
+    transcodeBitrateKbps,
+    transcodeSampleRate,
+  );
+
   return {
+    pipelineEnabledStages,
+    transcodeTargets,
+    transcodeMode: parseTranscodeMode(rawValue("transcodeMode")),
+    transcodeFormat,
+    transcodeBitrateKbps,
+    transcodeRule: parseTranscodeRule(rawValue("transcodeRule")),
+    transcodeMinBitrateKbps: parseNumber(rawValue("transcodeMinBitrateKbps"), 320, 64, 3000, true),
+    transcodeSourceFormats: (rawValue("transcodeSourceFormats") ?? "").trim(),
+    transcodeSampleRate,
+    loudnessMode: parseLoudnessMode(rawValue("loudnessMode")),
+    loudnessTargetLufs: parseNumber(rawValue("loudnessTargetLufs"), -14, -24, -5),
+    loudnessTruePeak: parseNumber(rawValue("loudnessTruePeak"), -1, -6, 0),
+    loudnessLra: parseNumber(rawValue("loudnessLra"), 11, 1, 20),
+    lyricsProviders: parseLyricsProviders(rawValue("lyricsProviders")),
+    lyricsEmbedInFile: parseBool(rawValue("lyricsEmbedInFile"), true),
     radioModel: parseRadioModel(rawValue("radioModel")),
-    radioAutoIndex: parseBool(rawValue("radioAutoIndex"), true),
+    radioAutoIndex: pipelineEnabledStages.includes("radio_index"),
     radioSliceSeconds: parseNumber(rawValue("radioSliceSeconds"), 30, 5, 600, true),
     radioMmrLambda: parseNumber(rawValue("radioMmrLambda"), 0.7, 0, 1),
     radioTemperature: parseNumber(rawValue("radioTemperature"), 0.08, 0.01, 2),
@@ -161,7 +496,80 @@ export async function saveServerSettings(
   const now = new Date();
   const entries: Array<{ key: string; value: string; updatedAt: Date }> = [];
 
+  if (patch.pipelineEnabledStages !== undefined) {
+    const seen = new Set<PipelineStageId>();
+    const normalized: PipelineStageId[] = [];
+    for (const item of patch.pipelineEnabledStages) {
+      if (VALID_PIPELINE_STAGES.has(item) && !seen.has(item)) {
+        seen.add(item);
+        normalized.push(item);
+      }
+    }
+    entries.push({
+      key: DB_KEYS.pipelineEnabledStages,
+      value: normalized.join(","),
+      updatedAt: now,
+    });
+    entries.push({
+      key: DB_KEYS.radioAutoIndex,
+      value: String(normalized.includes("radio_index")),
+      updatedAt: now,
+    });
+  } else if (patch.radioAutoIndex !== undefined) {
+    const current = getServerSettings().pipelineEnabledStages;
+    const next = patch.radioAutoIndex
+      ? current.includes("radio_index")
+        ? current
+        : [...current, "radio_index" as const]
+      : current.filter((s) => s !== "radio_index");
+    entries.push({
+      key: DB_KEYS.pipelineEnabledStages,
+      value: next.join(","),
+      updatedAt: now,
+    });
+    entries.push({
+      key: DB_KEYS.radioAutoIndex,
+      value: String(patch.radioAutoIndex),
+      updatedAt: now,
+    });
+  }
+
+  if (patch.transcodeTargets !== undefined) {
+    const normalized = normalizeTranscodeTargets(patch.transcodeTargets);
+    if (normalized.length > 0) {
+      entries.push({
+        key: DB_KEYS.transcodeTargets,
+        value: JSON.stringify(normalized),
+        updatedAt: now,
+      });
+    }
+  }
+
+  if (patch.lyricsProviders !== undefined) {
+    const seen = new Set<LyricsProviderId>();
+    const normalized: LyricsProviderId[] = [];
+    for (const item of patch.lyricsProviders) {
+      if (VALID_LYRICS_PROVIDERS.has(item) && !seen.has(item)) {
+        seen.add(item);
+        normalized.push(item);
+      }
+    }
+    entries.push({
+      key: DB_KEYS.lyricsProviders,
+      value: normalized.join(","),
+      updatedAt: now,
+    });
+  }
+
   for (const field of Object.keys(DB_KEYS) as Array<keyof ServerSettings>) {
+    if (
+      field === "pipelineEnabledStages" ||
+      field === "radioAutoIndex" ||
+      field === "transcodeTargets" ||
+      field === "lyricsProviders"
+    ) {
+      continue;
+    }
     const val = patch[field];
     if (val === undefined) continue;
     const strVal = typeof val === "string" ? val.trim() : String(val);

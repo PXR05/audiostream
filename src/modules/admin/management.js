@@ -107,50 +107,226 @@ function onForm(id, callback) {
   });
 }
 
-async function loadOverview() {
-  try {
-    const result = await api("/overview");
-    const importTotal = (state) =>
-      result.imports.find((entry) => entry.state === state)?.total ?? 0;
-    const activeImports = importTotal("running");
-    const failedImports = importTotal("failed");
-    const cells = [
-      ["Tracks", result.tracks, "/admin/library", ""],
-      ["Playlists", result.playlists, "/admin/playlists", ""],
-      ["Users", result.users, "/admin/users", ""],
-      [
-        "Active imports",
-        activeImports,
-        "/admin/imports",
-        activeImports > 0 ? "is-warning" : "",
-      ],
-      [
-        "Failed imports",
-        failedImports,
-        "/admin/imports",
-        failedImports > 0 ? "is-error" : "",
-      ],
-    ];
-    $("overview-totals").replaceChildren(
-      ...cells.map(([label, total, href, tone]) => {
-        const link = node("a", "health-cell metric-link");
-        link.href = href;
-        link.append(
-          node("h3", "", label),
-          node("p", `metric ${tone}`.trim(), total),
-        );
-        return link;
-      }),
-    );
-  } catch (error) {
-    $("overview-totals").replaceChildren(
-      node("p", "feedback error", error.message),
-    );
+let overviewPollTimer = null;
+
+function stopOverviewPolling() {
+  if (overviewPollTimer !== null) {
+    clearTimeout(overviewPollTimer);
+    overviewPollTimer = null;
   }
 }
 
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatUptime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "—";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+async function loadOverview({ silent = false } = {}) {
+  stopOverviewPolling();
+  const refreshBtn = $("refresh-overview");
+  if (!silent) setBusy(refreshBtn, true);
+  try {
+    const [result, pipeline] = await Promise.all([
+      api("/overview"),
+      api("/pipeline").catch(() => null),
+    ]);
+    if (currentPage !== "overview" || !signedIn) return;
+
+    const importTotal = (state) =>
+      result.imports.find((entry) => entry.state === state)?.total ?? 0;
+    const activeImports = importTotal("running") + importTotal("cancelling");
+    const failedImports = importTotal("failed");
+    const completedImports = importTotal("complete");
+
+    const kpis = [
+      {
+        label: "Tracks",
+        value: String(result.tracks ?? 0),
+        denom: formatBytes(result.totalBytes),
+        sub: `${result.variants ?? 0} transcoded ${result.variants === 1 ? "variant" : "variants"}`,
+        href: "/admin/library",
+        tone: "is-accent",
+      },
+      {
+        label: "Lyrics",
+        value: String(result.lyricsCount ?? 0),
+        denom: `/ ${result.tracks ?? 0} tracks`,
+        sub: "Tracks with lyrics",
+        href: "/admin/pipeline",
+        tone: "",
+      },
+      {
+        label: "Playlists",
+        value: String(result.playlists ?? 0),
+        denom: `${result.users ?? 0} ${result.users === 1 ? "user" : "users"}`,
+        sub: "Collections & accounts",
+        href: "/admin/playlists",
+        tone: "",
+      },
+      {
+        label: "Imports",
+        value: activeImports > 0 ? String(activeImports) : String(completedImports),
+        denom: activeImports > 0 ? "active" : "completed",
+        sub:
+          failedImports > 0
+            ? `${failedImports} failed`
+            : activeImports > 0
+              ? "Importing now"
+              : "No active imports",
+        href: "/admin/imports",
+        tone: "is-stone",
+      },
+    ];
+
+    $("overview-totals").replaceChildren(
+      ...kpis.map((item) => {
+        const card = node("a", `kpi-card ${item.tone}`.trim());
+        card.href = item.href;
+        const head = node("div", "kpi-head");
+        head.append(
+          node("span", "kpi-label", item.label),
+          node("span", "kpi-arrow", "↗"),
+        );
+        const metricRow = node("div", "kpi-metric-row");
+        metricRow.append(
+          node("span", "kpi-value", item.value),
+          node("span", "kpi-denom", item.denom),
+        );
+        card.append(head, metricRow, node("span", "kpi-sub", item.sub));
+        return card;
+      }),
+    );
+
+    const strip = $("overview-runtime-strip");
+    if (strip) {
+      strip.textContent = `Uptime ${formatUptime(result.uptimeSeconds)} · ${result.memoryMb ?? 0} MB RAM`;
+    }
+
+    const pipeList = $("overview-pipeline-list");
+    if (pipeList && pipeline?.stages) {
+      pipeList.replaceChildren(
+        ...pipeline.stages.map((stage) => {
+          const pct = stageProgressPct(
+            stage,
+            pipeline.totalTracks ?? 0,
+            pipeline.radio,
+          );
+          const state = stageStateInfo(stage);
+          const row = node("div", "overview-row");
+          const top = node("div", "overview-row-top");
+          top.append(
+            node("span", "", stage.label || stage.name),
+            node(
+              "span",
+              "overview-row-meta",
+              `${state.label} · ${stageCardSummary(stage, pipeline.radio)}`,
+            ),
+          );
+          const bar = node("div", "pipeline-card-bar");
+          const fill = node("div", "pipeline-card-fill");
+          fill.style.width = `${pct}%`;
+          bar.append(fill);
+          row.append(top, bar);
+          return row;
+        }),
+      );
+    }
+
+    const recentList = $("overview-recent-imports");
+    const emptyEl = $("overview-imports-empty");
+    const recent = result.recentImports ?? [];
+    if (recentList && emptyEl) {
+      emptyEl.hidden = recent.length > 0;
+      recentList.replaceChildren(
+        ...recent.map((entry) => {
+          const li = node("li", "record-item");
+          const info = node("div", "record-info");
+          info.append(
+            node("strong", "", entry.label),
+            node(
+              "span",
+              "muted",
+              `${entry.source} · ${entry.message || entry.state}`,
+            ),
+          );
+          const badge = node(
+            "span",
+            `badge ${entry.state === "running" ? "is-accent" : ""}`.trim(),
+            importStates[entry.state] || entry.state,
+          );
+          li.append(info, badge);
+          return li;
+        }),
+      );
+    }
+
+    const pipelineActive = (pipeline?.stages ?? []).some(
+      (s) => (s.jobs?.running ?? 0) > 0 || (s.jobs?.pending ?? 0) > 0,
+    );
+    const delay = activeImports > 0 || pipelineActive ? 3000 : 10000;
+    overviewPollTimer = setTimeout(() => {
+      if (currentPage === "overview" && signedIn && !document.hidden) {
+        void loadOverview({ silent: true });
+        void loadHealth();
+      }
+    }, delay);
+  } catch (error) {
+    if (!silent) {
+      $("overview-totals").replaceChildren(
+        node("p", "feedback error", error.message),
+      );
+    }
+  } finally {
+    if (!silent) setBusy(refreshBtn, false);
+  }
+}
+
+$("refresh-overview")?.addEventListener("click", () => {
+  void loadOverview();
+  void loadHealth();
+});
+
+let lastPipelineData = null;
+let openPipelineStageName = null;
+let pipelinePollTimer = null;
+
+function stopPipelinePolling() {
+  if (pipelinePollTimer !== null) {
+    clearTimeout(pipelinePollTimer);
+    pipelinePollTimer = null;
+  }
+}
+
+function schedulePipelinePoll() {
+  stopPipelinePolling();
+  if (currentPage !== "pipeline" || !signedIn) return;
+  const stages = lastPipelineData?.stages ?? [];
+  const active = stages.some(
+    (s) => (s.jobs?.running ?? 0) > 0 || (s.jobs?.pending ?? 0) > 0,
+  );
+  pipelinePollTimer = setTimeout(() => {
+    void loadPipelineStatus({ silent: true });
+  }, active ? 2500 : 10000);
+}
+
+async function loadPipelinePage() {
+  stopPipelinePolling();
+  await Promise.all([loadPipelineStatus(), loadServerSettings()]);
+  schedulePipelinePoll();
+}
+
 async function loadSystem() {
-  await Promise.all([loadRuntimeDetails(), loadRadioIndex(), loadServerSettings()]);
+  await Promise.all([loadRuntimeDetails(), loadServerSettings()]);
 }
 
 async function loadRuntimeDetails() {
@@ -168,32 +344,333 @@ async function loadRuntimeDetails() {
   ]);
 }
 
-async function loadRadioIndex() {
-  const result = await action(null, "radio-index-feedback", () => api("/radio"));
-  if (!result) return;
-  const pct =
-    result.totalCount > 0
-      ? Math.round((result.indexedCount / result.totalCount) * 100)
+const STAGE_CONFIG_IDS = {
+  transcode: "pipeline-transcode-config",
+  loudness_normalize: "pipeline-loudness-config",
+  lyrics_fetch: "pipeline-lyrics-config",
+  radio_index: "radio-stage-config",
+};
+
+const STAGE_META = {
+  transcode: {
+    tabId: "tab-pipeline-transcode",
+    reprocessLabel: "Retranscode all",
+    reprocessPath: "/pipeline/transcode/retranscode",
+    reprocessTitle: "Retranscode all tracks?",
+    reprocessCopy:
+      "This removes existing transcoded variants and re-runs the transcode pipeline for every track.",
+    reprocessMsg: "Retranscode queued.",
+    retryPath: "/pipeline/transcode/retry-failed",
+  },
+  loudness_normalize: {
+    tabId: "tab-pipeline-loudness",
+    reprocessLabel: "Renormalize all",
+    reprocessPath: "/pipeline/loudness_normalize/reprocess",
+    reprocessTitle: "Renormalize all tracks?",
+    reprocessCopy:
+      "This clears saved loudness data and re-runs loudness normalization for every track.",
+    reprocessMsg: "Loudness renormalization queued.",
+    retryPath: "/pipeline/loudness_normalize/retry-failed",
+  },
+  lyrics_fetch: {
+    tabId: "tab-pipeline-lyrics",
+    reprocessLabel: "Re-fetch all",
+    reprocessPath: "/pipeline/lyrics_fetch/reprocess",
+    reprocessTitle: "Re-fetch lyrics for all tracks?",
+    reprocessCopy:
+      "This clears cached lyrics and re-runs lyrics search and embedding for every track.",
+    reprocessMsg: "Lyrics re-fetch queued.",
+    retryPath: "/pipeline/lyrics_fetch/retry-failed",
+  },
+  radio_index: {
+    tabId: "tab-pipeline-radio",
+    reprocessLabel: "Reindex all",
+    reprocessPath: "/radio/reindex",
+    reprocessTitle: "Reindex all Song Radio tracks?",
+    reprocessCopy:
+      "This clears existing embeddings for the active model and re-analyzes every track in the background.",
+    reprocessMsg: "Full Song Radio reindex queued.",
+    retryPath: "/radio/retry-failed",
+  },
+};
+
+function syncStageConfigVisibility(stageName, enabled) {
+  const config = $(STAGE_CONFIG_IDS[stageName]);
+  if (!config) return;
+  config.hidden = !enabled;
+  config.disabled = !enabled;
+  if (stageName === "transcode" || stageName === "lyrics_fetch") {
+    syncConditionalPipelineFields(config);
+  }
+}
+
+for (const toggle of document.querySelectorAll("[data-stage-toggle]")) {
+  toggle.addEventListener("change", async (event) => {
+    const input = event.currentTarget;
+    const stageName = input.dataset.stageToggle;
+    const enabled = input.checked;
+    const feedbackId = `pipeline-toggle-${stageName}-feedback`;
+    syncStageConfigVisibility(stageName, enabled);
+    const result = await action(input, feedbackId, () =>
+      api(`/pipeline/${stageName}/toggle`, {
+        method: "POST",
+        body: { enabled },
+      }),
+    );
+    if (!result) {
+      input.checked = !enabled;
+      syncStageConfigVisibility(stageName, !enabled);
+      return;
+    }
+    feedback(feedbackId, enabled ? "Enabled." : "Disabled.");
+    await Promise.all([loadPipelineStatus(), loadHealth()]);
+  });
+}
+
+$("pipeline-transcode-form")?.addEventListener("change", () => {
+  syncConditionalPipelineFields($("pipeline-transcode-form"));
+});
+$("pipeline-lyrics-form")?.addEventListener("change", () => {
+  syncConditionalPipelineFields($("pipeline-lyrics-form"));
+});
+
+function stageCardSummary(stage, radio) {
+  const c = stage.jobs ?? { pending: 0, running: 0, completed: 0, failed: 0 };
+  if (c.running > 0) {
+    return `${c.running} running · ${c.pending} pending`;
+  }
+  if (c.pending > 0) {
+    return `${c.pending} pending · ${c.completed} done`;
+  }
+  if (c.failed > 0) {
+    return `${c.failed} failed · ${c.completed} done`;
+  }
+  if (stage.name === "radio_index" && radio) {
+    return `${radio.indexedCount} / ${radio.totalCount} indexed`;
+  }
+  if (!stage.enabled) return "Turned off";
+  return c.completed > 0 ? `${c.completed} completed` : "Ready";
+}
+
+function stageProgressPct(stage, totalTracks, radio) {
+  if (stage.name === "radio_index" && radio) {
+    return radio.totalCount > 0
+      ? Math.round((radio.indexedCount / radio.totalCount) * 100)
       : 100;
-  const progressEl = $("radio-progress");
-  if (progressEl) progressEl.value = pct;
-  const pctEl = $("radio-progress-pct");
-  if (pctEl) pctEl.textContent = `${pct}%`;
+  }
+  const c = stage.jobs ?? { pending: 0, running: 0, completed: 0, failed: 0 };
+  const total = Math.max(
+    totalTracks || 0,
+    c.completed + c.pending + c.running + c.failed,
+  );
+  if (total === 0) return stage.enabled ? 100 : 0;
+  return Math.min(100, Math.round((c.completed / total) * 100));
+}
 
-  const retryBtn = $("radio-retry-failed");
-  if (retryBtn) retryBtn.hidden = !(result.jobs && result.jobs.failed > 0);
+function stageStateInfo(stage) {
+  const c = stage.jobs ?? { pending: 0, running: 0, completed: 0, failed: 0 };
+  if (c.running > 0) return { label: "Running", cls: "is-running" };
+  if (c.pending > 0) return { label: "Queued", cls: "is-running" };
+  if (c.failed > 0) return { label: `${c.failed} failed`, cls: "is-problem" };
+  if (!stage.enabled) return { label: "Off", cls: "is-off" };
+  return { label: "Idle", cls: "" };
+}
 
-  definitions("radio-index-details", [
-    ["Model", `${result.model} (${result.dim}d)`],
-    ["Indexed", `${result.indexedCount} / ${result.totalCount}`],
-    ["Slice length", `${result.sliceSeconds}s`],
-    ["Analysis version", `v${result.analysisVersion}`],
-    ["Auto-index", result.autoIndex ? "Enabled" : "Paused"],
-    [
-      "Job queue",
-      `${result.jobs?.pending ?? 0} pending · ${result.jobs?.running ?? 0} running · ${result.jobs?.failed ?? 0} failed`,
-    ],
-  ]);
+function renderPipelineOverview(data) {
+  const grid = $("pipeline-overview-grid");
+  if (!grid || !data?.stages) return;
+  const totalTracks = data.totalTracks ?? 0;
+  const radio = data.radio;
+
+  grid.replaceChildren(
+    ...data.stages.map((stage) => {
+      const state = stageStateInfo(stage);
+      const pct = stageProgressPct(stage, totalTracks, radio);
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = `pipeline-card${state.cls ? ` ${state.cls}` : ""}`;
+      card.addEventListener("click", () => openPipelineStageDialog(stage.name));
+
+      const top = node("div", "pipeline-card-top");
+      top.append(
+        node("span", "pipeline-card-name", stage.label || stage.name),
+        node("span", `pipeline-card-state ${state.cls}`, state.label),
+      );
+
+      const bar = node("div", "pipeline-card-bar");
+      const fill = node("div", "pipeline-card-fill");
+      fill.style.width = `${pct}%`;
+      bar.append(fill);
+
+      const summary = node(
+        "div",
+        "pipeline-card-summary",
+        stageCardSummary(stage, radio),
+      );
+
+      const foot = node("div", "pipeline-card-foot");
+      foot.append(node("span", "", `${pct}%`), node("span", "", "Details →"));
+
+      card.append(top, bar, summary, foot);
+      return card;
+    }),
+  );
+}
+
+function renderPipelineStageDialog(stageName) {
+  const data = lastPipelineData;
+  const stage = data?.stages?.find((s) => s.name === stageName);
+  if (!stage) return;
+
+  const meta = STAGE_META[stageName];
+  const c = stage.jobs ?? { pending: 0, running: 0, completed: 0, failed: 0 };
+  const pct = stageProgressPct(stage, data.totalTracks ?? 0, data.radio);
+
+  $("pipeline-dialog-title").textContent = stage.label || stage.name;
+  $("pipeline-dialog-progress").value = pct;
+  $("pipeline-dialog-pct").textContent = `${pct}%`;
+
+  const rows = [
+    ["Status", stage.enabled ? "Enabled" : "Disabled"],
+    ["Running", String(c.running)],
+    ["Pending", String(c.pending)],
+    ["Completed", String(c.completed)],
+    ["Failed", String(c.failed)],
+  ];
+  if (stageName === "radio_index" && data.radio) {
+    rows.push(
+      ["Model", `${data.radio.model} (${data.radio.dim}d)`],
+      ["Indexed", `${data.radio.indexedCount} / ${data.radio.totalCount}`],
+      ["Slice length", `${data.radio.sliceSeconds}s`],
+      ["Analysis version", `v${data.radio.analysisVersion}`],
+    );
+  }
+  definitions("pipeline-dialog-details", rows);
+
+  const retryBtn = $("pipeline-dialog-retry");
+  if (retryBtn) retryBtn.hidden = !(c.failed > 0);
+
+  const reprocessBtn = $("pipeline-dialog-reprocess");
+  if (reprocessBtn && meta) {
+    reprocessBtn.textContent = meta.reprocessLabel;
+    reprocessBtn.hidden = false;
+  }
+
+  const jobs = stage.recentJobs ?? [];
+  const jobsWrap = $("pipeline-dialog-jobs-wrap");
+  const jobsList = $("pipeline-dialog-jobs");
+  if (jobsWrap && jobsList) {
+    jobsWrap.hidden = jobs.length === 0;
+    jobsList.replaceChildren(
+      ...jobs.map((job) => {
+        const li = node("li", "record-item");
+        const info = node("div", "record-info");
+        info.append(
+          node(
+            "strong",
+            "",
+            job.title || job.filename || job.audioFileId,
+          ),
+          node(
+            "span",
+            "muted",
+            `${job.status} · attempt ${job.attempts}/${job.maxAttempts}`,
+          ),
+        );
+        if (job.lastError) {
+          info.append(node("span", "pipeline-job-error", job.lastError));
+        }
+        li.append(info);
+        return li;
+      }),
+    );
+  }
+}
+
+function openPipelineStageDialog(stageName) {
+  openPipelineStageName = stageName;
+  feedback("pipeline-dialog-feedback");
+  renderPipelineStageDialog(stageName);
+  const dialog = $("pipeline-stage-dialog");
+  dialog.removeAttribute("data-closing");
+  dialog.showModal();
+}
+
+$("pipeline-stage-dialog")?.addEventListener("close", () => {
+  openPipelineStageName = null;
+});
+
+$("pipeline-dialog-refresh")?.addEventListener("click", (event) => {
+  void action(event.currentTarget, "pipeline-dialog-feedback", () =>
+    loadPipelineStatus(),
+  );
+});
+
+$("pipeline-dialog-retry")?.addEventListener("click", async (event) => {
+  const stageName = openPipelineStageName;
+  const meta = stageName && STAGE_META[stageName];
+  if (!meta) return;
+  const res = await action(
+    event.currentTarget,
+    "pipeline-dialog-feedback",
+    () => api(meta.retryPath, { method: "POST" }),
+  );
+  if (res) {
+    feedback(
+      "pipeline-dialog-feedback",
+      `Re-queued ${res.retried} failed ${res.retried === 1 ? "job" : "jobs"}.`,
+    );
+    await loadPipelineStatus();
+  }
+});
+
+$("pipeline-dialog-reprocess")?.addEventListener("click", async (event) => {
+  const stageName = openPipelineStageName;
+  const meta = stageName && STAGE_META[stageName];
+  if (!meta) return;
+  const control = event.currentTarget;
+  if (!(await confirmAction(meta.reprocessTitle, meta.reprocessCopy))) {
+    return;
+  }
+  const res = await action(
+    control,
+    "pipeline-dialog-feedback",
+    () => api(meta.reprocessPath, { method: "POST" }),
+    meta.reprocessMsg,
+  );
+  if (res) {
+    await Promise.all([loadPipelineStatus(), loadHealth()]);
+  }
+});
+
+$("pipeline-dialog-configure")?.addEventListener("click", () => {
+  const stageName = openPipelineStageName;
+  const meta = stageName && STAGE_META[stageName];
+  if (meta?.tabId) activateTab(meta.tabId);
+  void closeTopLayer($("pipeline-stage-dialog"));
+});
+
+async function loadPipelineStatus({ silent = false } = {}) {
+  let result;
+  if (silent) {
+    try {
+      result = await api("/pipeline");
+    } catch {
+      schedulePipelinePoll();
+      return;
+    }
+  } else {
+    result = await action(null, "pipeline-dialog-feedback", () =>
+      api("/pipeline"),
+    );
+  }
+  if (!result?.stages) return;
+  lastPipelineData = result;
+  renderPipelineOverview(result);
+  if (openPipelineStageName && $("pipeline-stage-dialog")?.open) {
+    renderPipelineStageDialog(openPipelineStageName);
+  }
+  schedulePipelinePoll();
 }
 
 async function loadServerSettings() {
@@ -202,7 +679,13 @@ async function loadServerSettings() {
   );
   if (!result?.settings) return;
   const s = result.settings;
-  for (const formId of ["radio-settings-form", "server-settings-form"]) {
+  for (const formId of [
+    "pipeline-transcode-form",
+    "pipeline-loudness-form",
+    "pipeline-lyrics-form",
+    "radio-settings-form",
+    "server-settings-form",
+  ]) {
     const form = $(formId);
     if (!form) continue;
     for (const [key, value] of Object.entries(s)) {
@@ -212,55 +695,75 @@ async function loadServerSettings() {
       else field.value = value ?? "";
     }
   }
+  const enabledStages = new Set(s.pipelineEnabledStages ?? []);
+  for (const toggle of document.querySelectorAll("[data-stage-toggle]")) {
+    const stageName = toggle.dataset.stageToggle;
+    const enabled = enabledStages.has(stageName);
+    toggle.checked = enabled;
+    syncStageConfigVisibility(stageName, enabled);
+  }
+  setTranscodeTargets($("pipeline-transcode-form"), s.transcodeTargets);
+  setLyricsProviders($("pipeline-lyrics-form"), s.lyricsProviders);
+  syncConditionalPipelineFields($("pipeline-transcode-form"));
+  syncConditionalPipelineFields($("pipeline-lyrics-form"));
 }
 
-$("radio-refresh")?.addEventListener("click", (event) => {
-  void action(event.currentTarget, "radio-index-feedback", () =>
-    loadRadioIndex(),
-  );
-});
-
-$("radio-retry-failed")?.addEventListener("click", async (event) => {
-  const result = await action(
-    event.currentTarget,
-    "radio-index-feedback",
-    () => api("/radio/retry-failed", { method: "POST" }),
-  );
-  if (result) {
-    feedback(
-      "radio-index-feedback",
-      `Re-queued ${result.retried} failed ${result.retried === 1 ? "job" : "jobs"}.`,
-    );
-    await loadRadioIndex();
-  }
-});
-
-$("radio-reindex")?.addEventListener("click", async (event) => {
-  const control = event.currentTarget;
-  if (
-    !(await confirmAction(
-      "Reindex all Song Radio tracks?",
-      "This clears existing embeddings for the active model and re-analyzes every track in the background.",
-    ))
-  ) {
-    return;
+onForm("pipeline-transcode-form", async (form, control) => {
+  const el = form.elements;
+  const payload = {
+    transcodeMode: el.transcodeMode.value,
+    transcodeTargets: readTranscodeTargets(form),
+    transcodeRule: el.transcodeRule.value,
+    transcodeSourceFormats: el.transcodeSourceFormats.value.trim(),
+  };
+  if (el.transcodeMinBitrateKbps.value) {
+    payload.transcodeMinBitrateKbps = Number(el.transcodeMinBitrateKbps.value);
   }
   const result = await action(
     control,
-    "radio-index-feedback",
-    () => api("/radio/reindex", { method: "POST" }),
-    "Full Song Radio reindex queued.",
+    "pipeline-transcode-feedback",
+    () => api("/settings", { method: "PUT", body: payload }),
+    "Transcode settings saved.",
   );
-  if (result) {
-    await Promise.all([loadRadioIndex(), loadHealth()]);
-  }
+  if (result) await loadPipelineStatus();
+});
+
+onForm("pipeline-loudness-form", async (form, control) => {
+  const el = form.elements;
+  const payload = {
+    loudnessMode: el.loudnessMode.value,
+    loudnessTargetLufs: Number(el.loudnessTargetLufs.value),
+    loudnessTruePeak: Number(el.loudnessTruePeak.value),
+    loudnessLra: Number(el.loudnessLra.value),
+  };
+  const result = await action(
+    control,
+    "pipeline-loudness-feedback",
+    () => api("/settings", { method: "PUT", body: payload }),
+    "Loudness settings saved.",
+  );
+  if (result) await loadPipelineStatus();
+});
+
+onForm("pipeline-lyrics-form", async (form, control) => {
+  const el = form.elements;
+  const payload = {
+    lyricsProviders: readLyricsProviders(form),
+    lyricsEmbedInFile: el.lyricsEmbedInFile.checked,
+  };
+  const result = await action(
+    control,
+    "pipeline-lyrics-feedback",
+    () => api("/settings", { method: "PUT", body: payload }),
+    "Lyrics settings saved.",
+  );
+  if (result) await loadPipelineStatus();
 });
 
 onForm("radio-settings-form", async (form, control) => {
   const el = form.elements;
   const payload = {
     radioModel: el.radioModel.value,
-    radioAutoIndex: el.radioAutoIndex.checked,
     radioSliceSeconds: Number(el.radioSliceSeconds.value),
     radioMmrLambda: Number(el.radioMmrLambda.value),
     radioTemperature: Number(el.radioTemperature.value),
@@ -278,7 +781,7 @@ onForm("radio-settings-form", async (form, control) => {
     "Song Radio settings saved.",
   );
   if (result) {
-    await Promise.all([loadRadioIndex(), loadHealth()]);
+    await Promise.all([loadPipelineStatus(), loadHealth()]);
   }
 });
 
@@ -307,9 +810,33 @@ onForm("server-settings-form", async (form, control) => {
 });
 
 let toolTrack;
+let loadedLyricsTrackId = null;
 
-async function openTrackTools(track) {
+function formatLyricsSourceLabel(source) {
+  switch (source) {
+    case "embedded":
+      return "Embedded in file";
+    case "lrc-red":
+      return "LRC.Red";
+    case "betterlyrics":
+      return "Better Lyrics";
+    case "lrclib":
+      return "LRCLIB";
+    default:
+      return "—";
+  }
+}
+
+function formatLyricsTimestamp(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = String(Math.floor(totalSec / 60)).padStart(2, "0");
+  const s = String(totalSec % 60).padStart(2, "0");
+  return `[${m}:${s}]`;
+}
+
+async function openTrackTools(track, initialTab = "overview") {
   toolTrack = track;
+  loadedLyricsTrackId = null;
   feedback("track-tools-feedback");
   $("track-tools-title").textContent = track.displayTitle;
   renderThumb(
@@ -320,17 +847,24 @@ async function openTrackTools(track) {
   );
   $("track-download").href = `/admin/api/tracks/${routeId(track.id)}/download`;
   $("track-lyrics-text").hidden = true;
-  activateTab("tab-track-overview");
+  $("track-lyrics-meta").hidden = true;
+  $("track-formats-section").hidden = true;
+  $("track-formats-list").replaceChildren();
+  activateTab(initialTab === "lyrics" ? "tab-track-lyrics" : "tab-track-overview");
   definitions("track-details", [["Status", "Loading details…"]]);
   $("track-access-list").replaceChildren();
   $("track-access-form").hidden = true;
   const dialog = $("track-tools");
   dialog.removeAttribute("data-closing");
   dialog.showModal();
-  await Promise.all([
+  const tasks = [
     refreshTrackDetails(track.id),
     refreshTrackAccess(track.id),
-  ]);
+  ];
+  if (initialTab === "lyrics") {
+    tasks.push(loadTrackLyrics(false));
+  }
+  await Promise.all(tasks);
 }
 
 async function refreshTrackAccess(id) {
@@ -455,6 +989,74 @@ async function refreshTrackDetails(id) {
     ["Uploaded", localDate(result.uploadedAt)],
   ]);
 
+  const variants = Array.isArray(result.variants) ? result.variants : [];
+  const formatsList = $("track-formats-list");
+  const formatsSection = $("track-formats-section");
+  if (formatsList && formatsSection) {
+    const items = [
+      {
+        label: (meta.format || result.filename.split(".").pop() || "Original").toUpperCase(),
+        badge: "Original",
+        formatParam: "",
+        detail: [
+          meta.codec,
+          meta.bitrate ? `${Math.round(meta.bitrate / 1000)} kbps` : null,
+          meta.sampleRate ? `${meta.sampleRate} Hz` : null,
+          `${(result.size / 1048576).toFixed(2)} MB`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      },
+      ...variants.map((v) => ({
+        label: (v.profile || v.format).toUpperCase(),
+        badge: "Variant",
+        formatParam: v.profile || v.format,
+        detail: [
+          v.codec,
+          v.bitrate ? `${Math.round(v.bitrate / 1000)} kbps` : null,
+          v.sampleRate ? `${v.sampleRate} Hz` : null,
+          `${(v.size / 1048576).toFixed(2)} MB`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      })),
+    ];
+
+    const previewTrackData = {
+      ...toolTrack,
+      displayTitle: meta.title || result.filename,
+      artist: meta.artist || toolTrack.artist,
+      format: meta.format || toolTrack.format,
+      variants,
+    };
+
+    formatsList.replaceChildren(
+      ...items.map((item) => {
+        const li = node("li", "record-item");
+        const info = node("div", "record-info");
+        info.append(
+          node("strong", "", `${item.label} (${item.badge})`),
+          node("span", "muted", item.detail),
+        );
+        const actions = node("div", "toolbar");
+        const playBtn = button("Preview", "secondary", () =>
+          preview(previewTrackData, item.formatParam),
+        );
+        const dl = document.createElement("a");
+        dl.className = "button quiet";
+        dl.textContent = "Download";
+        dl.setAttribute("download", "");
+        dl.href = item.formatParam
+          ? `/admin/api/tracks/${routeId(id)}/download?format=${encodeURIComponent(item.formatParam)}`
+          : `/admin/api/tracks/${routeId(id)}/download`;
+        actions.append(playBtn, dl);
+        li.append(info, actions);
+        return li;
+      }),
+    );
+    formatsSection.hidden = false;
+  }
+
   const editForm = $("track-edit-form");
   if (editForm) {
     const f = editForm.elements;
@@ -483,17 +1085,61 @@ onForm("track-edit-form", async (_form, control, data) => {
   }
 });
 
-$("track-lyrics")?.addEventListener("click", async (event) => {
-  const result = await action(event.currentTarget, "track-tools-feedback", () =>
-    api(`/tracks/${routeId(toolTrack.id)}/lyrics`),
+async function loadTrackLyrics(refetch = false, control = null) {
+  if (!toolTrack) return;
+  const targetId = toolTrack.id;
+  const query = refetch ? "?refetch=true" : "";
+  const result = await action(control, "track-tools-feedback", () =>
+    api(`/tracks/${routeId(targetId)}/lyrics${query}`),
   );
-  if (!result) return;
-  const content =
-    result.plainText || result.lines?.map((line) => line.text).join("\n");
+  if (!result || !toolTrack || toolTrack.id !== targetId) return;
+  loadedLyricsTrackId = targetId;
+
+  const statusLabels = {
+    synced: "Synced",
+    plain: "Plain text",
+    instrumental: "Instrumental",
+    unavailable: "Unavailable",
+  };
+  const sourceLabel = formatLyricsSourceLabel(result.source);
+  const metaRows = [
+    ["Status", statusLabels[result.status] || result.status],
+    [
+      "Source",
+      result.attribution?.name && result.attribution.name !== sourceLabel
+        ? `${sourceLabel} (${result.attribution.name})`
+        : sourceLabel,
+    ],
+  ];
+  definitions("track-lyrics-meta", metaRows);
+  $("track-lyrics-meta").hidden = false;
+
+  let content = "";
+  if (result.lines?.length) {
+    content = result.lines
+      .map((line) => `${formatLyricsTimestamp(line.startMs)} ${line.text}`)
+      .join("\n");
+  } else if (result.plainText) {
+    content = result.plainText;
+  }
   $("track-lyrics-text").textContent =
     content ||
     (result.status === "instrumental" ? "Instrumental" : "No lyrics found.");
   $("track-lyrics-text").hidden = false;
+}
+
+$("tab-track-lyrics")?.addEventListener("click", () => {
+  if (toolTrack && loadedLyricsTrackId !== toolTrack.id) {
+    void loadTrackLyrics(false);
+  }
+});
+
+$("track-lyrics")?.addEventListener("click", (event) => {
+  void loadTrackLyrics(false, event.currentTarget);
+});
+
+$("track-lyrics-refetch")?.addEventListener("click", (event) => {
+  void loadTrackLyrics(true, event.currentTarget);
 });
 
 $("track-extract")?.addEventListener("click", async (event) => {
@@ -1266,10 +1912,39 @@ onForm("folder-import-form", async (_form, control, data) => {
   }
 });
 
+document.addEventListener("admin-tab", ({ detail: { id } }) => {
+  if (!signedIn) return;
+  if (id === "tab-library-imports") {
+    void loadImportOwners();
+    void loadImports();
+  } else if (id === "tab-library-playlists") {
+    void loadPlaylists();
+  } else if (id === "tab-system-users") {
+    void loadUsers();
+  } else if (id === "tab-system-runtime") {
+    void loadHealth();
+    void loadRuntimeDetails();
+  }
+});
+
 document.addEventListener("admin-page", ({ detail: { page } }) => {
+  if (page !== "overview") stopOverviewPolling();
+  if (page !== "pipeline") stopPipelinePolling();
   if (page === "overview") void loadOverview();
-  if (page === "imports") void loadImportOwners();
-  if (page === "playlists") void loadPlaylists();
-  if (page === "users") void loadUsers();
-  if (page === "system") void loadSystem();
+  if (page === "library") {
+    if ($("tab-library-imports")?.getAttribute("aria-selected") === "true") {
+      void loadImportOwners();
+      void loadImports();
+    }
+    if ($("tab-library-playlists")?.getAttribute("aria-selected") === "true") {
+      void loadPlaylists();
+    }
+  }
+  if (page === "pipeline") void loadPipelinePage();
+  if (page === "system") {
+    void loadSystem();
+    if ($("tab-system-users")?.getAttribute("aria-selected") === "true") {
+      void loadUsers();
+    }
+  }
 });

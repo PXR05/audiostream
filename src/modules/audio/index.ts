@@ -213,6 +213,20 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
   )
 
   .get(
+    "/:id/variants",
+    async ({ params: { id }, auth }) => {
+      return await AudioService.getAudioVariants(id, auth.userId);
+    },
+    {
+      isAuth: true,
+      response: {
+        200: AudioModel.audioVariantsResponse,
+        404: AudioModel.errorResponse,
+      },
+    },
+  )
+
+  .get(
     "/:id/lyrics",
     async ({ params: { id }, query: { format = "json", refetch = false }, auth, set }) => {
       const file = await AudioService.getAudioById(id, auth.userId);
@@ -284,17 +298,16 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
 
   .get(
     "/:id/stream",
-    async ({ params: { id }, set, request, auth }) => {
-      const { file, size, contentType } = await AudioService.getAudioStreamInfo(
-        id,
-        auth.userId,
-      );
+    async ({ params: { id }, query, set, request, auth }) => {
+      const { file, streamFilename, size, contentType } =
+        await AudioService.getAudioStreamInfo(id, auth.userId, query.format);
 
+      const streamExt = streamFilename.split(".").pop();
       const filename = file.metadata?.title
         ? `${file.metadata.artist || "Unknown"} - ${
             file.metadata.title
-          }.${file.filename.split(".").pop()}`
-        : file.filename;
+          }.${streamExt}`
+        : streamFilename;
       const encodedFilename = encodeURIComponent(filename);
       const range = request.headers.get("range");
 
@@ -304,7 +317,7 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
         const end = parts[1] ? parseInt(parts[1], 10) : size - 1;
         const chunkSize = end - start + 1;
 
-        const { stream } = await Storage.getStream(file.filename, {
+        const { stream } = await Storage.getStream(streamFilename, {
           start,
           end,
         });
@@ -315,23 +328,26 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
         set.headers["content-type"] = contentType;
         set.headers["accept-ranges"] = "bytes";
         set.headers["content-disposition"] =
-          `inline; filename="${file.filename}"; filename*=UTF-8''${encodedFilename}`;
+          `inline; filename="${streamFilename}"; filename*=UTF-8''${encodedFilename}`;
 
         return new Response(stream as unknown as ReadableStream);
       }
 
-      const { stream } = await Storage.getStream(file.filename);
+      const { stream } = await Storage.getStream(streamFilename);
 
       set.headers["content-type"] = contentType;
       set.headers["content-length"] = size.toString();
       set.headers["accept-ranges"] = "bytes";
       set.headers["content-disposition"] =
-        `inline; filename="${file.filename}"; filename*=UTF-8''${encodedFilename}`;
+        `inline; filename="${streamFilename}"; filename*=UTF-8''${encodedFilename}`;
 
       return new Response(stream as unknown as ReadableStream);
     },
     {
       isAuth: true,
+      query: t.Object({
+        format: t.Optional(t.String({ maxLength: 32 })),
+      }),
       response: {
         404: AudioModel.errorResponse,
       },

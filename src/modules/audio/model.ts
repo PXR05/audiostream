@@ -99,6 +99,36 @@ export namespace AudioModel {
   });
   export type audioMetadata = typeof audioMetadata.static;
 
+  export const audioVariant = t.Object({
+    id: t.String(),
+    profile: t.String(),
+    format: t.String(),
+    codec: t.Optional(t.String()),
+    filename: t.String(),
+    size: t.Number(),
+    bitrate: t.Optional(t.Number()),
+    sampleRate: t.Optional(t.Number()),
+    bitDepth: t.Optional(t.Number()),
+    channels: t.Optional(t.Number()),
+  });
+  export type audioVariant = typeof audioVariant.static;
+
+  export const audioVariantsResponse = t.Object({
+    original: t.Object({
+      format: t.Optional(t.String()),
+      codec: t.Optional(t.String()),
+      filename: t.String(),
+      size: t.Number(),
+      bitrate: t.Optional(t.Number()),
+      sampleRate: t.Optional(t.Number()),
+      bitDepth: t.Optional(t.Number()),
+      channels: t.Optional(t.Number()),
+    }),
+    variants: t.Array(audioVariant),
+    availableFormats: t.Array(t.String()),
+  });
+  export type audioVariantsResponse = typeof audioVariantsResponse.static;
+
   export const audioFile = t.Object({
     id: t.String(),
     filename: t.String(),
@@ -110,6 +140,8 @@ export namespace AudioModel {
     youtubeId: t.Optional(t.String()),
     tidalId: t.Optional(t.String()),
     isrc: t.Optional(t.String()),
+    variants: t.Optional(t.Array(audioVariant)),
+    availableFormats: t.Optional(t.Array(t.String())),
   });
   export type audioFile = typeof audioFile.static;
 

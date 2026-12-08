@@ -21,7 +21,16 @@ import {
   saveServerSettings,
 } from "../../utils/settings";
 import { clearTidalProxyCache } from "../../utils/tidalProxies";
-import { jobStore, restartPostProcessing } from "../audio/pipeline/jobs";
+import {
+  drainStage,
+  getStage,
+  jobStore,
+  listStages,
+  restartPostProcessing,
+} from "../audio/pipeline/jobs";
+import { retranscodeAll } from "../audio/pipeline/transcode";
+import { renormalizeAll } from "../audio/pipeline/loudness";
+import { refetchAllLyrics } from "../audio/pipeline/lyrics";
 import { getAdminHealth } from "./health";
 import {
   cancelImport,
@@ -64,6 +73,7 @@ const pages = {
   imports: "Imports",
   playlists: "Playlists",
   users: "Users",
+  pipeline: "Pipeline",
   system: "System",
 };
 const pageQuery = t.Object({
@@ -71,6 +81,45 @@ const pageQuery = t.Object({
 });
 const role = t.Union([t.Literal("admin"), t.Literal("user")]);
 const provider = t.Union([t.Literal("youtube"), t.Literal("tidal")]);
+const pipelineStageId = t.Union([
+  t.Literal("transcode"),
+  t.Literal("loudness_normalize"),
+  t.Literal("lyrics_fetch"),
+  t.Literal("radio_index"),
+]);
+const transcodeMode = t.Union([t.Literal("replace"), t.Literal("variant")]);
+const transcodeFormat = t.Union([
+  t.Literal("opus"),
+  t.Literal("aac"),
+  t.Literal("mp3"),
+  t.Literal("flac"),
+]);
+const transcodeRule = t.Union([
+  t.Literal("all"),
+  t.Literal("lossless_only"),
+  t.Literal("above_bitrate"),
+  t.Literal("source_formats"),
+]);
+const loudnessMode = t.Union([t.Literal("replaygain"), t.Literal("loudnorm")]);
+const transcodeTargetSchema = t.Object({
+  format: transcodeFormat,
+  qualityMode: t.Union([
+    t.Literal("bitrate"),
+    t.Literal("vbr"),
+    t.Literal("lossless"),
+  ]),
+  bitrateKbps: t.Optional(t.Integer({ minimum: 64, maximum: 320 })),
+  vbrQuality: t.Optional(t.Integer({ minimum: 0, maximum: 9 })),
+  compressionLevel: t.Optional(t.Integer({ minimum: 0, maximum: 8 })),
+  sampleRate: t.Optional(
+    t.Union([t.Literal(0), t.Literal(44100), t.Literal(48000)]),
+  ),
+});
+const lyricsProviderId = t.Union([
+  t.Literal("lrc-red"),
+  t.Literal("betterlyrics"),
+  t.Literal("lrclib"),
+]);
 const password = t.String({ minLength: 6, maxLength: 4096 });
 const itemParams = t.Composite([
   idParams,
@@ -146,9 +195,10 @@ function backgroundImport(...args: Parameters<typeof runImport>) {
 export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
   .get("/", () => renderPage("overview"))
   .get("/library", () => renderPage("library"))
-  .get("/imports", () => renderPage("imports"))
-  .get("/playlists", () => renderPage("playlists"))
-  .get("/users", () => renderPage("users"))
+  .get("/imports", () => renderPage("library"))
+  .get("/playlists", () => renderPage("library"))
+  .get("/users", () => renderPage("system"))
+  .get("/pipeline", () => renderPage("pipeline"))
   .get("/system", () => renderPage("system"))
   .get("/dashboard.css", () => asset("dashboard.css", "text/css"))
   .get("/dashboard.js", () => asset("dashboard.js", "text/javascript"))
@@ -178,6 +228,7 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
       })
       .get("/setup", async () => ({
         needsSetup: !(await AuthService.hasAdminUser()),
+        pipelineStages: listStages(),
       }))
       .post(
         "/setup",
@@ -194,9 +245,6 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
               "ytdlpServiceUrl",
               "maxFileSizeMb",
               "maxImageSizeMb",
-              "radioModel",
-              "radioSliceSeconds",
-              "radioAutoIndex",
               "tidalProxyListUrl",
               "youtubeApiKey",
               "betterLyricsApiKey",
@@ -207,6 +255,57 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
               if (val === undefined) continue;
               if (typeof val === "string" && val.trim() === "") continue;
               settingsPatch[key] = val;
+            }
+            if (body.pipelineEnabledStages !== undefined) {
+              settingsPatch.pipelineEnabledStages = body.pipelineEnabledStages;
+            } else if (body.radioAutoIndex !== undefined) {
+              settingsPatch.radioAutoIndex = body.radioAutoIndex;
+            }
+            const enabledSet = new Set(
+              body.pipelineEnabledStages ??
+                (body.radioAutoIndex ? ["radio_index"] : []),
+            );
+            if (enabledSet.has("transcode")) {
+              for (const k of [
+                "transcodeTargets",
+                "transcodeMode",
+                "transcodeFormat",
+                "transcodeBitrateKbps",
+                "transcodeRule",
+                "transcodeMinBitrateKbps",
+                "transcodeSourceFormats",
+                "transcodeSampleRate",
+              ] as const) {
+                if (body[k] !== undefined) settingsPatch[k] = body[k];
+              }
+            }
+            if (enabledSet.has("loudness_normalize")) {
+              for (const k of [
+                "loudnessMode",
+                "loudnessTargetLufs",
+                "loudnessTruePeak",
+                "loudnessLra",
+              ] as const) {
+                if (body[k] !== undefined) settingsPatch[k] = body[k];
+              }
+            }
+            if (enabledSet.has("lyrics_fetch")) {
+              for (const k of [
+                "lyricsProviders",
+                "lyricsEmbedInFile",
+              ] as const) {
+                const v = body[k];
+                if (v === undefined) continue;
+                settingsPatch[k] = v;
+              }
+            }
+            if (enabledSet.has("radio_index")) {
+              if (body.radioModel !== undefined) {
+                settingsPatch.radioModel = body.radioModel;
+              }
+              if (body.radioSliceSeconds !== undefined) {
+                settingsPatch.radioSliceSeconds = body.radioSliceSeconds;
+              }
             }
             if (Object.keys(settingsPatch).length > 0) {
               await saveServerSettings(settingsPatch);
@@ -246,6 +345,31 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
             maxImageSizeMb: t.Optional(
               t.Integer({ minimum: 1, maximum: 100 }),
             ),
+            pipelineEnabledStages: t.Optional(t.Array(pipelineStageId)),
+            transcodeTargets: t.Optional(
+              t.Array(transcodeTargetSchema, { minItems: 1, maxItems: 12 }),
+            ),
+            transcodeMode: t.Optional(transcodeMode),
+            transcodeFormat: t.Optional(transcodeFormat),
+            transcodeBitrateKbps: t.Optional(
+              t.Integer({ minimum: 64, maximum: 320 }),
+            ),
+            transcodeRule: t.Optional(transcodeRule),
+            transcodeMinBitrateKbps: t.Optional(
+              t.Integer({ minimum: 64, maximum: 3000 }),
+            ),
+            transcodeSourceFormats: t.Optional(t.String({ maxLength: 256 })),
+            transcodeSampleRate: t.Optional(
+              t.Union([t.Literal(0), t.Literal(44100), t.Literal(48000)]),
+            ),
+            loudnessMode: t.Optional(loudnessMode),
+            loudnessTargetLufs: t.Optional(
+              t.Number({ minimum: -24, maximum: -5 }),
+            ),
+            loudnessTruePeak: t.Optional(t.Number({ minimum: -6, maximum: 0 })),
+            loudnessLra: t.Optional(t.Number({ minimum: 1, maximum: 20 })),
+            lyricsProviders: t.Optional(t.Array(lyricsProviderId)),
+            lyricsEmbedInFile: t.Optional(t.Boolean()),
             radioModel: t.Optional(
               t.Union([
                 t.Literal("effnet"),
@@ -343,6 +467,31 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
         },
         {
           body: t.Object({
+            pipelineEnabledStages: t.Optional(t.Array(pipelineStageId)),
+            transcodeTargets: t.Optional(
+              t.Array(transcodeTargetSchema, { minItems: 1, maxItems: 12 }),
+            ),
+            transcodeMode: t.Optional(transcodeMode),
+            transcodeFormat: t.Optional(transcodeFormat),
+            transcodeBitrateKbps: t.Optional(
+              t.Integer({ minimum: 64, maximum: 320 }),
+            ),
+            transcodeRule: t.Optional(transcodeRule),
+            transcodeMinBitrateKbps: t.Optional(
+              t.Integer({ minimum: 64, maximum: 3000 }),
+            ),
+            transcodeSourceFormats: t.Optional(t.String({ maxLength: 256 })),
+            transcodeSampleRate: t.Optional(
+              t.Union([t.Literal(0), t.Literal(44100), t.Literal(48000)]),
+            ),
+            loudnessMode: t.Optional(loudnessMode),
+            loudnessTargetLufs: t.Optional(
+              t.Number({ minimum: -24, maximum: -5 }),
+            ),
+            loudnessTruePeak: t.Optional(t.Number({ minimum: -6, maximum: 0 })),
+            loudnessLra: t.Optional(t.Number({ minimum: 1, maximum: 20 })),
+            lyricsProviders: t.Optional(t.Array(lyricsProviderId)),
+            lyricsEmbedInFile: t.Optional(t.Boolean()),
             radioModel: t.Optional(
               t.Union([
                 t.Literal("effnet"),
@@ -386,6 +535,81 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
           }),
         },
       )
+      .get("/pipeline", async () => {
+        await loadServerSettings();
+        const stages = listStages();
+        const [overview, radioStatus, stageDetails] = await Promise.all([
+          getOverview(),
+          RadioService.getStatus(),
+          Promise.all(
+            stages.map(async (stage) => {
+              const [jobs, recentJobs] = await Promise.all([
+                jobStore.getCounts(stage.name),
+                jobStore.getRecentJobs(stage.name, 10),
+              ]);
+              return { ...stage, jobs, recentJobs };
+            }),
+          ),
+        ]);
+        return {
+          totalTracks: overview.tracks,
+          stages: stageDetails,
+          radio: {
+            ...radioStatus,
+            autoIndex: getRadioTuning().autoIndex,
+            sliceSeconds: getRadioTuning().sliceSeconds,
+            analysisVersion: getActiveRadioModel().analysisVersion,
+          },
+        };
+      })
+      .post(
+        "/pipeline/:stage/toggle",
+        async ({ params: { stage }, body }) => {
+          const target = getStage(stage);
+          if (!target) return status(404, { error: "Pipeline stage not found." });
+          const current = getServerSettings().pipelineEnabledStages;
+          const next = body.enabled
+            ? current.includes(stage)
+              ? current
+              : [...current, stage]
+            : current.filter((s) => s !== stage);
+          const settings = await saveServerSettings({
+            pipelineEnabledStages: next,
+          });
+          resetExtractorCache();
+          restartPostProcessing();
+          return { stage, enabled: body.enabled, settings };
+        },
+        {
+          params: t.Object({ stage: pipelineStageId }),
+          body: t.Object({ enabled: t.Boolean() }),
+        },
+      )
+      .post(
+        "/pipeline/:stage/retry-failed",
+        async ({ params: { stage } }) => {
+          const target = getStage(stage);
+          if (!target) return status(404, { error: "Pipeline stage not found." });
+          const retried = await jobStore.retryFailed(stage);
+          if (retried > 0) void drainStage(target);
+          return { success: true, retried };
+        },
+        {
+          params: t.Object({ stage: pipelineStageId }),
+        },
+      )
+      .post("/pipeline/transcode/retranscode", async () => ({
+        success: true,
+        ...(await retranscodeAll()),
+      }))
+      .post("/pipeline/loudness_normalize/reprocess", async () => ({
+        success: true,
+        ...(await renormalizeAll()),
+      }))
+      .post("/pipeline/lyrics_fetch/reprocess", async () => ({
+        success: true,
+        ...(await refetchAllLyrics()),
+      }))
       .get("/radio", async () => {
         await loadServerSettings();
         const [radioStatus, jobs] = await Promise.all([
@@ -574,15 +798,31 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
       )
       .get(
         "/tracks/:id/preview",
-        ({ params, request }) =>
-          previewTrack(params.id, request.headers.get("range")),
-        { params: idParams },
+        ({ params, query, request }) =>
+          previewTrack(
+            params.id,
+            request.headers.get("range"),
+            false,
+            query.format,
+          ),
+        {
+          params: idParams,
+          query: t.Object({ format: t.Optional(t.String({ maxLength: 32 })) }),
+        },
       )
       .get(
         "/tracks/:id/download",
-        ({ params, request }) =>
-          previewTrack(params.id, request.headers.get("range"), true),
-        { params: idParams },
+        ({ params, query, request }) =>
+          previewTrack(
+            params.id,
+            request.headers.get("range"),
+            true,
+            query.format,
+          ),
+        {
+          params: idParams,
+          query: t.Object({ format: t.Optional(t.String({ maxLength: 32 })) }),
+        },
       )
       .get(
         "/tracks/:id/cover",
@@ -596,9 +836,12 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
         "/tracks/:id",
         async ({ params }) => {
           const track = await AudioRepository.findById(params.id);
-          return track
-            ? AudioRepository.toAudioModel(track)
-            : status(404, { error: "Track not found." });
+          if (!track) return status(404, { error: "Track not found." });
+          const variants = await AudioRepository.findVariantsByAudioId(params.id);
+          return AudioRepository.toAudioModel(track, {
+            includeLyrics: true,
+            variants,
+          });
         },
         { params: idParams },
       )
@@ -616,17 +859,20 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
       )
       .get(
         "/tracks/:id/lyrics",
-        async ({ params }) => {
+        async ({ params, query }) => {
           const track = await AudioRepository.findById(params.id);
           if (!track) return status(404, { error: "Track not found." });
           return (
             (await getTrackLyrics(
-              AudioRepository.toAudioModel(track),
-              false,
+              AudioRepository.toAudioModel(track, { includeLyrics: true }),
+              Boolean(query.refetch),
             )) ?? status(503, { error: "Lyrics lookup is unavailable." })
           );
         },
-        { params: idParams },
+        {
+          params: idParams,
+          query: t.Object({ refetch: t.Optional(t.BooleanString()) }),
+        },
       )
       .post(
         "/tracks/:id/index",
