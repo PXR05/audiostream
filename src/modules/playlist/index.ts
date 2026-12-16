@@ -1,13 +1,19 @@
-import { Elysia, t } from "elysia";
+import { Elysia, status, t } from "elysia";
 import { PlaylistService } from "./service";
 import { PlaylistModel } from "./model";
 import { authPlugin } from "../../utils/auth";
+import { getServerSettings } from "../../utils/settings";
 
 export const playlistController = new Elysia({
   prefix: "/playlist",
   tags: ["playlist"],
 })
   .use(authPlugin)
+  .onBeforeHandle(() => {
+    if (!getServerSettings().capPlaylists) {
+      return status(403, { error: "Playlists are disabled" });
+    }
+  })
 
   .model({
     "playlist.create": PlaylistModel.createBody,
@@ -35,6 +41,7 @@ export const playlistController = new Elysia({
       response: {
         200: PlaylistModel.createResponse,
         400: PlaylistModel.errorResponse,
+        403: PlaylistModel.errorResponse,
         413: PlaylistModel.errorResponse,
       },
     }
@@ -55,6 +62,7 @@ export const playlistController = new Elysia({
       query: "playlist.list",
       response: {
         200: PlaylistModel.listResponse,
+        403: PlaylistModel.errorResponse,
       },
     }
   )

@@ -7,6 +7,8 @@ import { ProviderRegistry } from "./providers";
 import { handleProviderDownload, handleCancelDownload } from "./handlers";
 import { getTrackLyrics } from "./lyrics";
 import { formatLyrics } from "./lyricsFormat";
+import { isRemoteProviderEnabled } from "../../contract/capabilities";
+import { getServerSettings } from "../../utils/settings";
 
 export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
   .use(authPlugin)
@@ -98,6 +100,13 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
   .post(
     "/upload",
     async ({ body, auth }) => {
+      const settings = getServerSettings();
+      if (!settings.capFileUploads) {
+        return status(403, { error: "File uploads are disabled" });
+      }
+      if (settings.capFileUploadsRequireAdmin && auth.role !== "admin") {
+        return status(403, { error: "Admin access required for file uploads" });
+      }
       if (body.file) {
         return await AudioService.uploadFile(body.file, auth.userId);
       } else if (body.files) {
@@ -115,13 +124,14 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
     },
     {
       body: "audio.upload",
-      isAdmin: true,
+      isAuth: true,
       response: {
         200: t.Union([
           AudioModel.uploadResponse,
           AudioModel.multiUploadResponse,
         ]),
         400: AudioModel.errorResponse,
+        403: AudioModel.errorResponse,
         413: AudioModel.errorResponse,
       },
     },
@@ -143,6 +153,9 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
   .get(
     "/search/:provider",
     async ({ params: { provider }, query, set }) => {
+      if (!isRemoteProviderEnabled(provider)) {
+        return status(403, { error: `Provider ${provider} is disabled` });
+      }
       const p = ProviderRegistry.get(provider);
       if (!p) {
         set.status = 404;
@@ -155,12 +168,23 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
       query: t.Object({
         q: t.String({ minLength: 1 }),
       }),
+      response: {
+        200: t.Union([
+          AudioModel.youtubeSearchResponse,
+          AudioModel.tidalSearchResponse,
+        ]),
+        403: AudioModel.errorResponse,
+        404: AudioModel.errorResponse,
+      },
     },
   )
 
   .get(
     "/upload/:provider",
     async ({ params: { provider }, query, auth, set, store }) => {
+      if (!isRemoteProviderEnabled(provider)) {
+        return status(403, { error: `Provider ${provider} is disabled` });
+      }
       return handleProviderDownload({ providerName: provider, query, auth, set, store });
     },
     {
@@ -176,6 +200,9 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
   .delete(
     "/upload/:provider/:stream",
     async ({ params: { provider, stream }, store, auth }) => {
+      if (!isRemoteProviderEnabled(provider)) {
+        return status(403, { error: `Provider ${provider} is disabled` });
+      }
       return handleCancelDownload({ providerName: provider, stream, store, auth });
     },
     {
@@ -189,6 +216,7 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
           success: t.Boolean(),
           message: t.String(),
         }),
+        403: AudioModel.errorResponse,
       },
     },
   )
@@ -229,6 +257,9 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
   .get(
     "/:id/lyrics",
     async ({ params: { id }, query: { format = "json", refetch = false }, auth, set }) => {
+      if (!getServerSettings().capLyrics) {
+        return status(403, { error: "Lyrics are disabled" });
+      }
       const file = await AudioService.getAudioById(id, auth.userId);
       const lyrics = await getTrackLyrics(file, refetch);
       if (!lyrics) {
@@ -257,6 +288,7 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
       response: {
         200: t.Union([AudioModel.lyricsResponse, t.String()]),
         204: t.Void(),
+        403: AudioModel.errorResponse,
         404: AudioModel.errorResponse,
         503: AudioModel.errorResponse,
       },
@@ -266,6 +298,9 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
   .delete(
     "/:id",
     async ({ params: { id }, auth }) => {
+      if (!getServerSettings().capTrackDelete) {
+        return status(403, { error: "Track deletion is disabled" });
+      }
       return await AudioService.deleteAudio(id, auth.userId);
     },
     {

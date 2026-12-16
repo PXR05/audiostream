@@ -1,10 +1,16 @@
-import { Elysia } from "elysia";
+import { Elysia, status } from "elysia";
 import { authPlugin } from "../../utils/auth";
+import { getServerSettings } from "../../utils/settings";
 import { UserModel } from "./model";
 import { UserService } from "./service";
 
 export const userController = new Elysia({ prefix: "/user", tags: ["user"] })
   .use(authPlugin)
+  .onBeforeHandle(() => {
+    if (!getServerSettings().capSettingsSync) {
+      return status(403, { error: "Settings sync is disabled" });
+    }
+  })
   .model({
     "user.settingParams": UserModel.settingParams,
     "user.upsertSetting": UserModel.upsertSettingBody,
@@ -20,6 +26,7 @@ export const userController = new Elysia({ prefix: "/user", tags: ["user"] })
       isAuth: true,
       response: {
         200: UserModel.settingsListResponse,
+        403: UserModel.errorResponse,
       },
     },
   )
@@ -38,6 +45,7 @@ export const userController = new Elysia({ prefix: "/user", tags: ["user"] })
       isAuth: true,
       response: {
         200: UserModel.settingResponse,
+        403: UserModel.errorResponse,
         404: UserModel.errorResponse,
       },
     },
@@ -58,6 +66,7 @@ export const userController = new Elysia({ prefix: "/user", tags: ["user"] })
       body: "user.upsertSetting",
       response: {
         200: UserModel.settingResponse,
+        403: UserModel.errorResponse,
         500: UserModel.errorResponse,
       },
     },
@@ -73,6 +82,7 @@ export const userController = new Elysia({ prefix: "/user", tags: ["user"] })
       isAuth: true,
       response: {
         200: UserModel.messageResponse,
+        403: UserModel.errorResponse,
         404: UserModel.errorResponse,
         500: UserModel.errorResponse,
       },

@@ -31,4 +31,12 @@ export const corsConfig = {
     return matchCorsOrigin(requestOrigin, getServerSettings().corsOrigin);
   },
   credentials: process.env.CORS_CREDENTIALS !== "false",
+  exposeHeaders: [
+    "X-API-Version",
+    "X-AudioStream-Contract-Version",
+    "Deprecation",
+    "Sunset",
+    "Link",
+    "X-Lyrics-Status",
+  ],
 };

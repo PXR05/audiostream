@@ -796,6 +796,17 @@ onForm("server-settings-form", async (form, control) => {
     youtubeApiKey: el.youtubeApiKey.value.trim(),
     betterLyricsApiKey: el.betterLyricsApiKey.value.trim(),
     lrcRedContactEmail: el.lrcRedContactEmail.value.trim(),
+    capRegistration: Boolean(el.capRegistration?.checked),
+    capPasswordChange: Boolean(el.capPasswordChange?.checked),
+    capRadio: Boolean(el.capRadio?.checked),
+    capLyrics: Boolean(el.capLyrics?.checked),
+    capPlaylists: Boolean(el.capPlaylists?.checked),
+    capFileUploads: Boolean(el.capFileUploads?.checked),
+    capFileUploadsRequireAdmin: Boolean(el.capFileUploadsRequireAdmin?.checked),
+    capTrackDelete: Boolean(el.capTrackDelete?.checked),
+    capSettingsSync: Boolean(el.capSettingsSync?.checked),
+    capYoutubeProvider: Boolean(el.capYoutubeProvider?.checked),
+    capTidalProvider: Boolean(el.capTidalProvider?.checked),
   };
 
   const result = await action(

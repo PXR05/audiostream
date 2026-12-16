@@ -68,6 +68,17 @@ export interface ServerSettings {
   youtubeApiKey: string;
   betterLyricsApiKey: string;
   lrcRedContactEmail: string;
+  capRegistration: boolean;
+  capPasswordChange: boolean;
+  capRadio: boolean;
+  capLyrics: boolean;
+  capPlaylists: boolean;
+  capFileUploads: boolean;
+  capFileUploadsRequireAdmin: boolean;
+  capTrackDelete: boolean;
+  capSettingsSync: boolean;
+  capYoutubeProvider: boolean;
+  capTidalProvider: boolean;
 }
 
 const DB_KEYS: Record<keyof ServerSettings, string> = {
@@ -104,6 +115,17 @@ const DB_KEYS: Record<keyof ServerSettings, string> = {
   youtubeApiKey: "youtube_api_key",
   betterLyricsApiKey: "better_lyrics_api_key",
   lrcRedContactEmail: "lrc_red_contact_email",
+  capRegistration: "cap_registration",
+  capPasswordChange: "cap_password_change",
+  capRadio: "cap_radio",
+  capLyrics: "cap_lyrics",
+  capPlaylists: "cap_playlists",
+  capFileUploads: "cap_file_uploads",
+  capFileUploadsRequireAdmin: "cap_file_uploads_require_admin",
+  capTrackDelete: "cap_track_delete",
+  capSettingsSync: "cap_settings_sync",
+  capYoutubeProvider: "cap_youtube_provider",
+  capTidalProvider: "cap_tidal_provider",
 };
 
 const ENV_KEYS: Record<keyof ServerSettings, string> = {
@@ -140,6 +162,17 @@ const ENV_KEYS: Record<keyof ServerSettings, string> = {
   youtubeApiKey: "YOUTUBE_API_KEY",
   betterLyricsApiKey: "BETTER_LYRICS_API_KEY",
   lrcRedContactEmail: "LRC_RED_CONTACT_EMAIL",
+  capRegistration: "CAP_REGISTRATION",
+  capPasswordChange: "CAP_PASSWORD_CHANGE",
+  capRadio: "CAP_RADIO",
+  capLyrics: "CAP_LYRICS",
+  capPlaylists: "CAP_PLAYLISTS",
+  capFileUploads: "CAP_FILE_UPLOADS",
+  capFileUploadsRequireAdmin: "CAP_FILE_UPLOADS_REQUIRE_ADMIN",
+  capTrackDelete: "CAP_TRACK_DELETE",
+  capSettingsSync: "CAP_SETTINGS_SYNC",
+  capYoutubeProvider: "CAP_YOUTUBE_PROVIDER",
+  capTidalProvider: "CAP_TIDAL_PROVIDER",
 };
 
 const cache = new Map<string, string>();
@@ -460,6 +493,17 @@ export function getServerSettings(): ServerSettings {
     youtubeApiKey: (rawValue("youtubeApiKey") ?? "").trim(),
     betterLyricsApiKey: (rawValue("betterLyricsApiKey") ?? "").trim(),
     lrcRedContactEmail: (rawValue("lrcRedContactEmail") ?? "").trim(),
+    capRegistration: parseBool(rawValue("capRegistration"), true),
+    capPasswordChange: parseBool(rawValue("capPasswordChange"), true),
+    capRadio: parseBool(rawValue("capRadio"), true),
+    capLyrics: parseBool(rawValue("capLyrics"), true),
+    capPlaylists: parseBool(rawValue("capPlaylists"), true),
+    capFileUploads: parseBool(rawValue("capFileUploads"), true),
+    capFileUploadsRequireAdmin: parseBool(rawValue("capFileUploadsRequireAdmin"), true),
+    capTrackDelete: parseBool(rawValue("capTrackDelete"), true),
+    capSettingsSync: parseBool(rawValue("capSettingsSync"), true),
+    capYoutubeProvider: parseBool(rawValue("capYoutubeProvider"), true),
+    capTidalProvider: parseBool(rawValue("capTidalProvider"), true),
   };
 }
 

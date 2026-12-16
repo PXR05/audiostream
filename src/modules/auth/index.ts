@@ -6,6 +6,7 @@ import {
   SESSION_COOKIE_NAME,
   getSessionCookieOptions,
 } from "../../utils/auth";
+import { getServerSettings } from "../../utils/settings";
 
 export const authController = new Elysia({ prefix: "/auth", tags: ["auth"] })
   .model({
@@ -18,6 +19,10 @@ export const authController = new Elysia({ prefix: "/auth", tags: ["auth"] })
   .post(
     "/register",
     async ({ body, set, request, cookie }) => {
+      if (!getServerSettings().capRegistration) {
+        set.status = 403;
+        return { error: "Registration is disabled" };
+      }
       try {
         const userAgent = request.headers.get("user-agent") ?? undefined;
         const result = await AuthService.register(
@@ -48,6 +53,7 @@ export const authController = new Elysia({ prefix: "/auth", tags: ["auth"] })
       response: {
         200: AuthModel.authResponse,
         400: AuthModel.errorResponse,
+        403: AuthModel.errorResponse,
       },
     }
   )
@@ -55,6 +61,10 @@ export const authController = new Elysia({ prefix: "/auth", tags: ["auth"] })
   .post(
     "/login",
     async ({ body, set, request, cookie }) => {
+      if (!getServerSettings().capRegistration) {
+        set.status = 403;
+        return { error: "Registration is disabled" };
+      }
       try {
         const userAgent = request.headers.get("user-agent") ?? undefined;
         const result = await AuthService.login(
@@ -113,6 +123,10 @@ export const authController = new Elysia({ prefix: "/auth", tags: ["auth"] })
   .post(
     "/change-password",
     async ({ body, set, auth }) => {
+      if (!getServerSettings().capPasswordChange) {
+        set.status = 403;
+        return { error: "Password changes are disabled" };
+      }
       try {
         await AuthService.changePassword(
           auth.userId,
@@ -134,6 +148,7 @@ export const authController = new Elysia({ prefix: "/auth", tags: ["auth"] })
       response: {
         200: AuthModel.messageResponse,
         400: AuthModel.errorResponse,
+        403: AuthModel.errorResponse,
       },
     }
   )
@@ -190,6 +205,7 @@ export const authController = new Elysia({ prefix: "/auth", tags: ["auth"] })
       response: {
         200: AuthModel.messageResponse,
         400: AuthModel.errorResponse,
+        403: AuthModel.errorResponse,
       },
     }
   )

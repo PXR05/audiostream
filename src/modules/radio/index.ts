@@ -1,10 +1,17 @@
-import { Elysia } from "elysia";
+import { Elysia, status } from "elysia";
+import { AudioModel } from "../audio/model";
 import { RadioModel } from "./model";
 import { RadioService } from "./service";
 import { authPlugin } from "../../utils/auth";
+import { getServerSettings } from "../../utils/settings";
 
 export const radioController = new Elysia({ prefix: "/audio", tags: ["radio"] })
   .use(authPlugin)
+  .onBeforeHandle(() => {
+    if (!getServerSettings().capRadio) {
+      return status(403, { error: "Radio is disabled" });
+    }
+  })
   .model({
     "radio.query": RadioModel.radioQuery,
     "radio.embeddingsQuery": RadioModel.embeddingsQuery,
@@ -27,6 +34,7 @@ export const radioController = new Elysia({ prefix: "/audio", tags: ["radio"] })
       query: "radio.query",
       response: {
         200: RadioModel.radioResponse,
+        403: AudioModel.errorResponse,
       },
     },
   )
@@ -40,6 +48,7 @@ export const radioController = new Elysia({ prefix: "/audio", tags: ["radio"] })
       isAuth: true,
       response: {
         200: RadioModel.radioStatusResponse,
+        403: AudioModel.errorResponse,
       },
     },
   )
