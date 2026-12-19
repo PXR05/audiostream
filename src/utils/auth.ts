@@ -27,22 +27,27 @@ export const getSessionCookieOptions = (sessionId: string) => ({
 export const authPlugin = new Elysia({ name: "auth" }).use(bearer()).macro({
   isAuth: {
     async resolve({ set, cookie, bearer, query, request }) {
-      const ticket = (query as Record<string, string | undefined>)?.ticket;
-      if (ticket && typeof ticket === "string" && request?.url) {
+      let ticket = (query as Record<string, string | undefined>)?.ticket;
+      if (request?.url) {
         try {
           const url = new URL(request.url);
-          const segments = url.pathname.split("/").filter(Boolean);
-          const isStreamRoute =
-            segments.length >= 2 && segments[segments.length - 1] === "stream";
+          if (!ticket) {
+            ticket = url.searchParams.get("ticket") ?? undefined;
+          }
+          if (ticket && typeof ticket === "string") {
+            const segments = url.pathname.split("/").filter(Boolean);
+            const isStreamRoute =
+              segments.length >= 2 && segments[segments.length - 1] === "stream";
 
-          if (isStreamRoute) {
-            const trackId = segments[segments.length - 2];
-            const ticketAuth = AudioService.validateStreamTicket(
-              ticket,
-              trackId,
-            );
-            if (ticketAuth) {
-              return { auth: ticketAuth };
+            if (isStreamRoute) {
+              const trackId = segments[segments.length - 2];
+              const ticketAuth = AudioService.validateStreamTicket(
+                ticket,
+                trackId,
+              );
+              if (ticketAuth) {
+                return { auth: ticketAuth };
+              }
             }
           }
         } catch {}

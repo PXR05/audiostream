@@ -382,6 +382,7 @@ export const audioController = new Elysia({ prefix: "/audio", tags: ["audio"] })
       isAuth: true,
       query: t.Object({
         format: t.Optional(t.String({ maxLength: 32 })),
+        ticket: t.Optional(t.String({ maxLength: 128 })),
       }),
       response: {
         404: AudioModel.errorResponse,
