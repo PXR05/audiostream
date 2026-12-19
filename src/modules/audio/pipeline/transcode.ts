@@ -256,34 +256,44 @@ export const transcodeStage: PostProcessStage = {
     const activeTargets = getActiveTargets(config);
     if (activeTargets.length === 0) return [];
 
-    const { files } = await AudioRepository.findAll({
-      page: 1,
-      limit: Math.max(limit * 4, 100),
-      sortBy: "uploadedAt",
-      sortOrder: "desc",
-    });
-    const candidates = files.filter((f) => !excludeIds.has(f.id));
-    if (candidates.length === 0) return [];
-    const variantMap =
-      config.mode === "variant"
-        ? await AudioRepository.findVariantsByAudioIds(
-            candidates.map((c) => c.id),
-          )
-        : new Map();
+    const pageSize = Math.max(limit * 4, 100);
     const result: string[] = [];
-    for (const track of candidates) {
-      const existingProfiles = (variantMap.get(track.id) ?? []).map(
-        (v: { profile: string }) => v.profile,
-      );
-      if (
-        activeTargets.some((target) =>
-          shouldTranscodeTarget(track, target, config, existingProfiles),
-        )
-      ) {
-        result.push(track.id);
-        if (result.length >= limit) break;
+
+    for (let page = 1; ; page++) {
+      const { files, total } = await AudioRepository.findAll({
+        page,
+        limit: pageSize,
+        sortBy: "uploadedAt",
+        sortOrder: "desc",
+      });
+      if (files.length === 0) break;
+
+      const candidates = files.filter((f) => !excludeIds.has(f.id));
+      if (candidates.length > 0) {
+        const variantMap =
+          config.mode === "variant"
+            ? await AudioRepository.findVariantsByAudioIds(
+                candidates.map((c) => c.id),
+              )
+            : new Map();
+        for (const track of candidates) {
+          const existingProfiles = (variantMap.get(track.id) ?? []).map(
+            (v: { profile: string }) => v.profile,
+          );
+          if (
+            activeTargets.some((target) =>
+              shouldTranscodeTarget(track, target, config, existingProfiles),
+            )
+          ) {
+            result.push(track.id);
+            if (result.length >= limit) return result;
+          }
+        }
       }
+
+      if (files.length < pageSize || page * pageSize >= total) break;
     }
+
     return result;
   },
   async run(ctx) {

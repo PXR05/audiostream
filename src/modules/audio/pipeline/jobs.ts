@@ -30,6 +30,7 @@ export interface PostProcessStage {
   label?: string;
   description?: string;
   enabled?: () => boolean;
+  excludeCompleted?: boolean;
   maxAttempts?: number;
   staleAfterMs?: number;
   findUnprocessed?: (
@@ -300,6 +301,7 @@ export const jobStore = {
 
 const stages = new Map<string, PostProcessStage>();
 const draining = new Set<string>();
+const sweeping = new Set<string>();
 const timers = new Map<string, Timer>();
 const trackLocks = new Map<string, Promise<void>>();
 
@@ -351,6 +353,7 @@ export function clearStages(): void {
   stopPostProcessing();
   stages.clear();
   draining.clear();
+  sweeping.clear();
 }
 
 export async function enqueueTrack(audioId: string): Promise<void> {
@@ -421,20 +424,38 @@ export async function drainStage(stage: PostProcessStage): Promise<void> {
 }
 
 export async function sweepStage(stage: PostProcessStage): Promise<void> {
-  if (stage.enabled && !stage.enabled()) return;
+  if (sweeping.has(stage.name) || (stage.enabled && !stage.enabled())) return;
+  sweeping.add(stage.name);
   try {
-    if (stage.findUnprocessed) {
-      const exclude = await jobStore.excludedIds(stage.name, ["pending", "running", "failed"]);
-      const missing = await stage.findUnprocessed(25, exclude);
-      await jobStore.enqueueMany(missing, stage.name, stage.maxAttempts ?? 3);
+    const excludedStatuses: Array<AudioProcessingJob["status"]> =
+      stage.excludeCompleted
+        ? ["pending", "running", "failed", "completed"]
+        : ["pending", "running", "failed"];
+    const seenInSweep = new Set<string>();
+
+    while (!stage.enabled || stage.enabled()) {
+      let missing: string[] = [];
+      if (stage.findUnprocessed) {
+        const exclude = await jobStore.excludedIds(stage.name, excludedStatuses);
+        for (const id of seenInSweep) exclude.add(id);
+        missing = await stage.findUnprocessed(25, exclude);
+        if (missing.length > 0) {
+          await jobStore.enqueueMany(missing, stage.name, stage.maxAttempts ?? 3);
+          for (const id of missing) seenInSweep.add(id);
+        }
+      }
+      const wasAlreadyDraining = draining.has(stage.name);
+      await drainStage(stage);
+      if (missing.length === 0 || wasAlreadyDraining) break;
     }
-    await drainStage(stage);
   } catch (error) {
     logger.debug(
       `Post-ingest sweep failed for "${stage.name}": ${error instanceof Error ? error.message : String(error)}`,
       undefined,
       { context: "AUDIO_PIPELINE" },
     );
+  } finally {
+    sweeping.delete(stage.name);
   }
 }
 

@@ -1,4 +1,4 @@
-import { isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, notInArray, or } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { existsSync, unlinkSync } from "fs";
 import { stat } from "fs/promises";
@@ -87,19 +87,24 @@ export const lyricsFetchStage: PostProcessStage = {
   label: "Lyrics search & embed",
   description: "Fetch synced lyrics and embed into files.",
   enabled: () => isPipelineStageEnabled("lyrics_fetch"),
+  excludeCompleted: true,
   maxAttempts: 2,
   staleAfterMs: 15 * 60_000,
   async findUnprocessed(limit, excludeIds) {
-    const { files } = await AudioRepository.findAll({
-      page: 1,
-      limit: Math.max(limit * 4, 100),
-      sortBy: "uploadedAt",
-      sortOrder: "desc",
-    });
-    return files
-      .filter((f) => !excludeIds.has(f.id) && !f.lyrics)
-      .slice(0, limit)
-      .map((f) => f.id);
+    const conditions = [
+      isNull(audioFiles.deletedAt),
+      or(isNull(audioFiles.lyrics), eq(audioFiles.lyrics, "")),
+    ];
+    if (excludeIds.size > 0) {
+      conditions.push(notInArray(audioFiles.id, Array.from(excludeIds)));
+    }
+    const rows = await db
+      .select({ id: audioFiles.id })
+      .from(audioFiles)
+      .where(and(...conditions))
+      .orderBy(desc(audioFiles.uploadedAt))
+      .limit(limit);
+    return rows.map((r) => r.id);
   },
   async run(ctx) {
     const s = getServerSettings();

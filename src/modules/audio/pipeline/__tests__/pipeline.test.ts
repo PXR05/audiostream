@@ -27,9 +27,14 @@ import {
   listStages,
   radioIndexStage,
   registerStage,
+  sweepStage,
 } from "../jobs";
 import { computeReplayGain, parseLoudnormStats } from "../loudness";
-import { buildTranscodeFfmpegArgs, shouldTranscodeTarget } from "../transcode";
+import {
+  buildTranscodeFfmpegArgs,
+  shouldTranscodeTarget,
+  transcodeStage,
+} from "../transcode";
 
 function makeAudioFile(overrides: Partial<AudioFile> = {}): AudioFile {
   return {
@@ -251,6 +256,41 @@ describe("pipeline/jobs", () => {
     await enqueueTrack("track_on");
     expect(enqueued).toEqual([{ audioId: "track_on", stage: "radio_index" }]);
     clearSettingsCache();
+  });
+
+  it("sweepStage drains multiple consecutive batches and stops on already-seen ids", async () => {
+    const batches = [["t1", "t2"], ["t3", "t4"], ["t1"]];
+    const enqueued: string[] = [];
+    const seenExcluded: Array<{ stage: string; statuses: string[] }> = [];
+    let batchIdx = 0;
+
+    spies.push(
+      spyOn(jobStore, "excludedIds").mockImplementation(async (stage, statuses) => {
+        seenExcluded.push({ stage, statuses });
+        return new Set();
+      }),
+      spyOn(jobStore, "enqueueMany").mockImplementation(async (ids) => {
+        enqueued.push(...ids);
+      }),
+      spyOn(jobStore, "claimNext").mockResolvedValue(null),
+    );
+
+    await sweepStage({
+      name: "batch_stage",
+      excludeCompleted: true,
+      async findUnprocessed(_limit, excludeIds) {
+        const next = batches[batchIdx++] ?? [];
+        return next.filter((id) => !excludeIds.has(id));
+      },
+      async run() {},
+    });
+
+    expect(enqueued).toEqual(["t1", "t2", "t3", "t4"]);
+    expect(seenExcluded.length).toBe(3);
+    expect(seenExcluded[0]).toEqual({
+      stage: "batch_stage",
+      statuses: ["pending", "running", "failed", "completed"],
+    });
   });
 });
 
@@ -500,6 +540,57 @@ describe("pipeline/transcode", () => {
     expect(flacArgs).toContain("8");
     expect(flacArgs).not.toContain("-b:a");
     expect(flacArgs).toContain("-vn");
+  });
+
+  it("findUnprocessed scans beyond page 1 when earlier pages are already processed or excluded", async () => {
+    const page1Files = Array.from({ length: 100 }, (_, i) =>
+      makeAudioFile({ id: `p1_${i}`, filename: `p1_${i}.flac`, format: "FLAC", lossless: true }),
+    );
+    const page2Files = [
+      makeAudioFile({ id: "p2_0", filename: "p2_0.flac", format: "FLAC", lossless: true }),
+      makeAudioFile({ id: "p2_1", filename: "p2_1.flac", format: "FLAC", lossless: true }),
+    ];
+    const requestedPages: number[] = [];
+
+    clearSettingsCache();
+    setCachedSettingForTest("transcodeMode", "variant");
+    setCachedSettingForTest("transcodeRule", "lossless_only");
+    setCachedSettingForTest(
+      "transcodeTargets",
+      JSON.stringify([
+        { format: "opus", qualityMode: "bitrate", bitrateKbps: 128, sampleRate: 0 },
+      ]),
+    );
+
+    const findAllSpy = spyOn(AudioRepository, "findAll").mockImplementation(async (opts) => {
+      const page = opts?.page ?? 1;
+      requestedPages.push(page);
+      return {
+        files: page === 1 ? page1Files : page === 2 ? page2Files : [],
+        total: page1Files.length + page2Files.length,
+      };
+    });
+    const variantsSpy = spyOn(AudioRepository, "findVariantsByAudioIds").mockImplementation(
+      async (ids) => {
+        const map = new Map();
+        for (const id of ids) {
+          if (id.startsWith("p1_") && id !== "p1_0") {
+            map.set(id, [{ profile: "opus-128k" }]);
+          }
+        }
+        return map;
+      },
+    );
+
+    try {
+      const result = await transcodeStage.findUnprocessed!(25, new Set(["p1_0", "p2_0"]));
+      expect(requestedPages).toEqual([1, 2]);
+      expect(result).toEqual(["p2_1"]);
+    } finally {
+      findAllSpy.mockRestore();
+      variantsSpy.mockRestore();
+      clearSettingsCache();
+    }
   });
 });
 

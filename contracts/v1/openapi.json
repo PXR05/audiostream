@@ -953,6 +953,9 @@
           },
           "media": {
             "properties": {
+              "replayGain": {
+                "type": "boolean"
+              },
               "variantFormats": {
                 "items": {
                   "type": "string"
@@ -965,7 +968,8 @@
             },
             "required": [
               "variants",
-              "variantFormats"
+              "variantFormats",
+              "replayGain"
             ],
             "type": "object"
           },
@@ -6791,6 +6795,9 @@
                     },
                     "media": {
                       "properties": {
+                        "replayGain": {
+                          "type": "boolean"
+                        },
                         "variantFormats": {
                           "items": {
                             "type": "string"
@@ -6803,7 +6810,8 @@
                       },
                       "required": [
                         "variants",
-                        "variantFormats"
+                        "variantFormats",
+                        "replayGain"
                       ],
                       "type": "object"
                     },

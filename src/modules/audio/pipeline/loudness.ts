@@ -1,4 +1,4 @@
-import { isNull } from "drizzle-orm";
+import { and, desc, isNull, notInArray } from "drizzle-orm";
 import { existsSync, unlinkSync } from "fs";
 import { stat } from "fs/promises";
 import { extname, join } from "path";
@@ -248,16 +248,20 @@ export const loudnessNormalizeStage: PostProcessStage = {
   enabled: () => isPipelineStageEnabled("loudness_normalize"),
   maxAttempts: 2,
   async findUnprocessed(limit, excludeIds) {
-    const { files } = await AudioRepository.findAll({
-      page: 1,
-      limit: Math.max(limit * 4, 100),
-      sortBy: "uploadedAt",
-      sortOrder: "desc",
-    });
-    return files
-      .filter((f) => !excludeIds.has(f.id) && f.replayGainTrackGain === null)
-      .slice(0, limit)
-      .map((f) => f.id);
+    const conditions = [
+      isNull(audioFiles.deletedAt),
+      isNull(audioFiles.replayGainTrackGain),
+    ];
+    if (excludeIds.size > 0) {
+      conditions.push(notInArray(audioFiles.id, Array.from(excludeIds)));
+    }
+    const rows = await db
+      .select({ id: audioFiles.id })
+      .from(audioFiles)
+      .where(and(...conditions))
+      .orderBy(desc(audioFiles.uploadedAt))
+      .limit(limit);
+    return rows.map((r) => r.id);
   },
   async run(ctx) {
     const s = getServerSettings();

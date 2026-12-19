@@ -29,6 +29,7 @@ export const capabilitiesResponse = t.Object({
   media: t.Object({
     variants: t.Boolean(),
     variantFormats: t.Array(t.String()),
+    replayGain: t.Boolean(),
   }),
   uploads: t.Object({
     file: t.Boolean(),
@@ -60,6 +61,9 @@ export function getServerCapabilities(): CapabilitiesResponse {
   const variantFormats = variants
     ? Array.from(new Set(settings.transcodeTargets.map((target) => target.format)))
     : [];
+  const replayGain =
+    settings.pipelineEnabledStages.includes("loudness_normalize") &&
+    settings.loudnessMode === "replaygain";
 
   const remoteProviders: Record<string, { search: boolean; import: boolean }> =
     {};
@@ -88,6 +92,7 @@ export function getServerCapabilities(): CapabilitiesResponse {
     media: {
       variants,
       variantFormats,
+      replayGain,
     },
     uploads: {
       file: settings.capFileUploads,

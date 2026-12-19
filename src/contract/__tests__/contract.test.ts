@@ -61,7 +61,7 @@ describe("AudioStream API contract v1", () => {
       auth: { registration: boolean; passwordChange: boolean };
       library: { radio: boolean; lyrics: boolean; delete: boolean };
       playlists: boolean;
-      media: { variants: boolean; variantFormats: string[] };
+      media: { variants: boolean; variantFormats: string[]; replayGain: boolean };
       uploads: { file: boolean; fileRequiresAdmin: boolean; maxFileSizeMb: number };
       settingsSync: boolean;
       remoteProviders: Record<string, { search: boolean; import: boolean }>;
@@ -74,6 +74,8 @@ describe("AudioStream API contract v1", () => {
     expect(body.playlists).toBe(true);
     expect(typeof body.media.variants).toBe("boolean");
     expect(Array.isArray(body.media.variantFormats)).toBe(true);
+    expect(typeof body.media.replayGain).toBe("boolean");
+    expect(body.media.replayGain).toBe(false);
     expect(body.uploads.file).toBe(true);
     expect(body.uploads.fileRequiresAdmin).toBe(true);
     expect(body.uploads.maxFileSizeMb).toBeGreaterThan(0);
@@ -129,6 +131,25 @@ describe("AudioStream API contract v1", () => {
       uploads: { remote: boolean };
     };
     expect(capBody2.uploads.remote).toBe(false);
+
+    setCachedSettingForTest("pipelineEnabledStages", "loudness_normalize");
+    setCachedSettingForTest("loudnessMode", "replaygain");
+    const capRes3 = await app.handle(
+      new Request("http://localhost/v1/capabilities"),
+    );
+    const capBody3 = (await capRes3.json()) as {
+      media: { replayGain: boolean };
+    };
+    expect(capBody3.media.replayGain).toBe(true);
+
+    setCachedSettingForTest("loudnessMode", "loudnorm");
+    const capRes4 = await app.handle(
+      new Request("http://localhost/v1/capabilities"),
+    );
+    const capBody4 = (await capRes4.json()) as {
+      media: { replayGain: boolean };
+    };
+    expect(capBody4.media.replayGain).toBe(false);
   });
 
   it("serves /v1 routes without deprecation headers", async () => {
