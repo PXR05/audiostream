@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AudioStream - Self-Hosted Audio Streaming Backend</title>
   <meta name="description"
-    content="Self-hosted Bun + Elysia audio streaming backend with Song Radio, metadata enrichment, and an admin dashboard." />
+    content="Self-hosted Bun + Elysia audio streaming backend with format transcoding, ReplayGain loudness, synced lyrics, Song Radio, and an admin dashboard." />
   <link rel="stylesheet" href="./styles.css" />
   <script src="./app.js" defer></script>
 </head>
@@ -18,48 +18,185 @@
   <header class="topbar">
     <div class="shell masthead">
       <a class="brand" href="#top">AudioStream</a>
+
       <nav class="header-nav" aria-label="Primary">
+        <a href="#architecture">Architecture</a>
         <a href="#features">Features</a>
-        <a href="#stack">Stack</a>
-        <a href="https://github.com/PXR05/audiostream" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="#deploy">Deploy</a>
+        <a class="nav-external" href="https://github.com/PXR05/audiostream" target="_blank"
+          rel="noopener noreferrer">GitHub ↗</a>
       </nav>
+
+      <button id="mobile-menu-toggle" class="button quiet menu-toggle" type="button" aria-label="Toggle navigation menu"
+        aria-expanded="false" aria-controls="mobile-nav">
+        <span class="menu-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+        Menu
+      </button>
     </div>
+
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation" hidden>
+      <a href="#architecture">Architecture</a>
+      <a href="#features">Features</a>
+      <a href="#deploy">Deploy</a>
+      <a href="https://github.com/PXR05/audiostream" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+    </nav>
   </header>
 
   <main class="shell" id="main">
     <section class="hero" aria-labelledby="hero-title">
       <h1 id="hero-title">AudioStream</h1>
-      <p class="hero-lead muted">Self-hosted audio streaming backend.</p>
-
-      <div class="code-block">
-        <pre role="region" aria-label="Quick install command" tabindex="0"><code id="cmd-hero-install">curl -fsSL https://raw.githubusercontent.com/PXR05/audiostream/main/install.sh | sh</code></pre>
-        <span class="copy">
-          <button type="button" class="copy-button" command="--copy" commandfor="cmd-hero-install"
-            aria-label="Copy quick install command">
-            <svg class="icon icon-copy" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor"
-              stroke-width="1.4" aria-hidden="true">
-              <rect x="5.5" y="5.5" width="8" height="8" />
-              <path d="M10.5 5.5V2.5H2.5v8h3" />
-            </svg>
-            <svg class="icon icon-check" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor"
-              stroke-width="1.6" aria-hidden="true">
-              <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-            </svg>
-          </button>
-          <span class="tip" role="status"></span>
-        </span>
-      </div>
-
-      <p class="hero-note muted">
-        Linux · Docker Compose · Open <code>/admin</code> after
-        install.
+      <p class="hero-lead muted">
+        Self-hosted audio streaming server with automated transcoding, loudness normalization, synced lyrics, Song
+        Radio, and <code>/admin</code>.
       </p>
-
       <div class="toolbar">
-        <a class="button primary" href="https://github.com/PXR05/audiostream" target="_blank"
+        <a class="button primary" href="#deploy">Deploy</a>
+        <a class="button secondary" href="https://github.com/PXR05/audiostream" target="_blank"
           rel="noopener noreferrer">GitHub</a>
-        <a class="button secondary" href="https://raw.githubusercontent.com/PXR05/audiostream/main/install.sh"
-          target="_blank" rel="noopener noreferrer">View install.sh</a>
+      </div>
+    </section>
+
+    <section class="arch-section" id="architecture" aria-label="Architecture and processing pipeline">
+      <div class="schematic">
+        <div class="tier-grid-2">
+          <div class="node-card">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M19 21H5v-2h14v2ZM5 19H3v-4h2v4Zm16 0h-2v-4h2v4ZM13 5h2v2h2v2h-4v8h-2V9H7V7h2V5h2V3h2v2Z" />
+            </svg>
+            <div class="node-copy">
+              <span class="node-title">Local upload</span>
+              <span class="node-meta">Files &amp; folders</span>
+            </div>
+          </div>
+
+          <div class="node-card">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M22 10h-4v2h4v-2Zm2 2h-2v6h2v-6Zm-2 6H2v2h20v-2ZM2 12H0v6h2v-6Zm2-2H2v2h2v-2Zm4-2H4v2h4V8Zm8-4h-6v2h6V4Zm-6 2H8v2h2V6Zm0 4H8v2h2v-2Zm8-4h-2v2h2V6Z" />
+              <path d="M20 8h-2v4h2V8Zm-2 4h-2v2h2v-2Z" />
+            </svg>
+            <div class="node-copy">
+              <span class="node-title">External sources</span>
+              <span class="node-meta">URLs &amp; streaming bridges</span>
+            </div>
+          </div>
+        </div>
+
+        <svg class="bus-bridge" viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true">
+          <path class="bus-trace" d="M 245 0 V 32" />
+          <path class="bus-trace" d="M 755 0 V 32" />
+          <path class="bus-trace" d="M 125 32 H 875" />
+          <path class="bus-trace" d="M 125 32 V 64" />
+          <path class="bus-trace" d="M 375 32 V 64" />
+          <path class="bus-trace" d="M 625 32 V 64" />
+          <path class="bus-trace" d="M 875 32 V 64" />
+
+          <path class="bus-pulse" d="M 245 0 V 32 H 125 V 64" />
+          <path class="bus-pulse" d="M 245 0 V 32 H 375 V 64" />
+          <path class="bus-pulse" d="M 755 0 V 32 H 625 V 64" />
+          <path class="bus-pulse" d="M 755 0 V 32 H 875 V 64" />
+        </svg>
+
+        <div class="tier-grid-4">
+          <div class="stage-node">
+            <div class="stage-head">
+              <span class="stage-index">01</span>
+              <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 14H7v6H5v-6H2v-2h6v2Zm5 6h-2V10h2v10Zm9-2h-3v2h-2v-2h-1v-2h6v2Zm-3-4h-2V4h2v10ZM7 10H5V4h2v6Zm6-4h2v2H9V6h2V4h2v2Z" />
+              </svg>
+            </div>
+            <div class="stage-body">
+              <strong>Transcode</strong>
+              <span>FFmpeg variants</span>
+            </div>
+          </div>
+
+          <div class="stage-node">
+            <div class="stage-head">
+              <span class="stage-index">02</span>
+              <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M11 22H9v-2H7v-2h2V6H7V4h2V2h2v20Zm8 0h-6v-2h6v2Zm2-2h-2v-2h2v2ZM7 18H5v-2h2v2Zm10 0h-4v-2h4v2Zm6 0h-2V6h2v12ZM5 10H3v4h2v2H1V8h4v2Zm14 6h-2V8h2v8Zm-4-2h-2v-4h2v4ZM7 8H5V6h2v2Zm10 0h-4V6h4v2Zm4-2h-2V4h2v2Zm-2-2h-6V2h6v2Z" />
+              </svg>
+            </div>
+            <div class="stage-body">
+              <strong>Loudness</strong>
+              <span>ReplayGain &amp; loudnorm</span>
+            </div>
+          </div>
+
+          <div class="stage-node">
+            <div class="stage-head">
+              <span class="stage-index">03</span>
+              <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 2h12v2H8zM6 4h2v16H6zm14 0h2v16h-2zM4 20h16v2H4zm-2-9h2v9H2zm2-2h2v2H4zm6-3h8v2h-8zm0 4h8v2h-8zm0-2h2v2h-2zm6 0h2v2h-2zm-6 5h8v2h-8zm0 3h4v2h-4z" />
+              </svg>
+            </div>
+            <div class="stage-body">
+              <strong>Lyrics &amp; tags</strong>
+              <span>ISRC, TTML &amp; LRC</span>
+            </div>
+          </div>
+
+          <div class="stage-node">
+            <div class="stage-head">
+              <span class="stage-index">04</span>
+              <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M4 14h2v4H4zm7-4h2v8h-2zm7-6h2v14h-2zM2 16h2v3H2zm7-4h2v6H9zm7-6h2v12h-2zM6 14h2v5H6zm7-4h2v8h-2zm7-6h2v14h-2z" />
+                <path d="M2 18h6v2H2zm7 0h6v2H9zm7 0h6v2h-6z" />
+              </svg>
+            </div>
+            <div class="stage-body">
+              <strong>Song Radio</strong>
+              <span>Local effnet.onnx</span>
+            </div>
+          </div>
+        </div>
+
+        <svg class="bus-bridge" viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true">
+          <path class="bus-trace" d="M 125 0 V 32 H 875" />
+          <path class="bus-trace" d="M 375 0 V 32" />
+          <path class="bus-trace" d="M 625 0 V 32" />
+          <path class="bus-trace" d="M 875 0 V 32" />
+          <path class="bus-trace" d="M 160 32 V 64" />
+          <path class="bus-trace" d="M 500 32 V 64" />
+          <path class="bus-trace" d="M 840 32 V 64" />
+
+          <path class="bus-pulse" d="M 125 0 V 32 H 160 V 64" />
+          <path class="bus-pulse" d="M 375 0 V 32 H 500 V 64" />
+          <path class="bus-pulse" d="M 625 0 V 32 H 500 V 64" />
+          <path class="bus-pulse" d="M 875 0 V 32 H 840 V 64" />
+        </svg>
+
+        <div class="tier-grid-3">
+          <div class="node-card">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M6 7h4v2H6zm0 8h4v2H6zM2 5h2v14H2zm18 0h2v14h-2zM4 19h16v2H4zM4 3h16v2H4zm0 8h16v2H4z" />
+            </svg>
+            <div class="node-copy">
+              <span class="node-title">PostgreSQL + pgvector</span>
+              <span class="node-meta">Metadata &amp; embeddings</span>
+            </div>
+          </div>
+
+          <div class="node-card">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M4 4h6v2H4zm0 14h16v2H4zM20 8h2v10h-2zM2 6h2v12H2zm8 0h10v2H10z" />
+            </svg>
+            <div class="node-copy">
+              <span class="node-title">Local disk / S3</span>
+              <span class="node-meta">Audio &amp; cover art</span>
+            </div>
+          </div>
+
+          <div class="node-card">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M4 2h16v2H4zm0 14h16v2H4zM2 4h2v12H2zm18 0h2v12h-2zm-9 14h2v2h-2zm-3 2h8v2H8z" />
+            </svg>
+            <div class="node-copy">
+              <span class="node-title">Clients &amp; /admin</span>
+              <span class="node-meta">Cadence &amp; OpenAPI v1</span>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -70,81 +207,175 @@
 
       <div class="feature-grid">
         <article class="feature-cell">
-          <h3>Ingestion</h3>
-          <p>
-            Local uploads, folder-to-playlist imports, YouTube
-            (<code>yt-dlp</code>), and TIDAL sources.
-          </p>
+          <div class="feature-head">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M19 21H5v-2h14v2ZM5 19H3v-4h2v4Zm16 0h-2v-4h2v4ZM13 5h2v2h2v2h-4v8h-2V9H7V7h2V5h2V3h2v2Z" />
+            </svg>
+            <h3>Ingestion</h3>
+          </div>
+          <p>Local uploads, folder imports, and external streaming sources.</p>
         </article>
+
         <article class="feature-cell">
-          <h3>Metadata &amp; Lyrics</h3>
-          <p>
-            Embedded tags, cover art, ISRC lookup, and synced lyrics via
-            Better Lyrics and LRC.Red.
-          </p>
+          <div class="feature-head">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 14H7v6H5v-6H2v-2h6v2Zm5 6h-2V10h2v10Zm9-2h-3v2h-2v-2h-1v-2h6v2Zm-3-4h-2V4h2v10ZM7 10H5V4h2v6Zm6-4h2v2H9V6h2V4h2v2Z" />
+            </svg>
+            <h3>Transcode &amp; loudness</h3>
+          </div>
+          <p>Streaming variants or in-place transcoding with ReplayGain or FFmpeg <code>loudnorm</code>.</p>
         </article>
+
         <article class="feature-cell">
-          <h3>Song Radio</h3>
-          <p>
-            <code>pgvector</code> similarity search and automatic genre
-            prediction with local ONNX models.
-          </p>
+          <div class="feature-head">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 2h12v2H8zM6 4h2v16H6zm14 0h2v16h-2zM4 20h16v2H4zm-2-9h2v9H2zm2-2h2v2H4zm6-3h8v2h-8zm0 4h8v2h-8zm0-2h2v2h-2zm6 0h2v2h-2zm-6 5h8v2h-8zm0 3h4v2h-4z" />
+            </svg>
+            <h3>Metadata &amp; lyrics</h3>
+          </div>
+          <p>Embedded tags, cover art, ISRC lookup, and synced lyrics via Better Lyrics and LRC.Red.</p>
         </article>
+
         <article class="feature-cell">
-          <h3>Admin Dashboard</h3>
-          <p>
-            Built-in <code>/admin</code> UI for library, imports, playlists,
-            users, health, and live settings.
-          </p>
+          <div class="feature-head">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M4 14h2v4H4zm7-4h2v8h-2zm7-6h2v14h-2zM2 16h2v3H2zm7-4h2v6H9zm7-6h2v12h-2zM6 14h2v5H6zm7-4h2v8h-2zm7-6h2v14h-2z" />
+              <path d="M2 18h6v2H2zm7 0h6v2H9zm7 0h6v2h-6z" />
+            </svg>
+            <h3>Song Radio</h3>
+          </div>
+          <p>Local <code>effnet.onnx</code> inference with <code>pgvector</code> similarity and genre prediction.</p>
         </article>
+
         <article class="feature-cell">
-          <h3>Storage</h3>
-          <p>
-            Local filesystem by default with optional S3-compatible object
-            storage.
-          </p>
+          <div class="feature-head">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M4 2h16v2H4zm0 14h16v2H4zM2 4h2v12H2zm18 0h2v12h-2zm-9 14h2v2h-2zm-3 2h8v2H8z" />
+            </svg>
+            <h3>Admin dashboard</h3>
+          </div>
+          <p>Built-in <code>/admin</code> UI for library, pipeline jobs, users, health, and live settings.</p>
         </article>
+
         <article class="feature-cell">
-          <h3>Auth &amp; API</h3>
-          <p>
-            Session auth, multi-user playlists, OpenAPI docs, and Cadence
-            player support.
-          </p>
+          <div class="feature-head">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M5 8h14v2H5zm0 12h14v2H5zM3 10h2v10H3zm16 0h2v10h-2zM7 4h2v4H7zm2-2h6v2H9zm6 2h2v4h-2z" />
+            </svg>
+            <h3>Storage &amp; API</h3>
+          </div>
+          <p>Local disk or S3 storage, multi-user auth, OpenAPI v1, and <code>/capabilities</code>.</p>
         </article>
       </div>
     </section>
 
-    <section class="section" id="stack" aria-labelledby="stack-title">
+    <section class="section" id="deploy" aria-labelledby="deploy-title">
       <div class="section-heading">
-        <h2 id="stack-title">Stack</h2>
-        <span class="muted">Deployed by <code>install.sh</code></span>
+        <h2 id="deploy-title">Deploy</h2>
+        <a class="muted" href="https://raw.githubusercontent.com/PXR05/audiostream/main/install.sh" target="_blank"
+          rel="noopener noreferrer" style="text-decoration: none;">install.sh ↗</a>
       </div>
 
-      <div class="arch-flow" aria-label="Architecture flow">
-        <div class="arch-node">
-          <h3>Clients</h3>
-          <p>Cadence web player · REST API</p>
+      <div class="deploy-panel">
+        <div class="tablist" role="tablist" aria-label="Deployment workflows" data-tabs="deploy">
+          <button type="button" role="tab" id="tab-deploy-linux" aria-selected="true"
+            data-tab-target="panel-deploy-linux">Linux installer</button>
+          <button type="button" role="tab" id="tab-deploy-manage" aria-selected="false" tabindex="-1"
+            data-tab-target="panel-deploy-manage">Manage &amp; update</button>
+          <button type="button" role="tab" id="tab-deploy-dev" aria-selected="false" tabindex="-1"
+            data-tab-target="panel-deploy-dev">Local dev</button>
         </div>
-        <span class="arch-arrow" aria-hidden="true">→</span>
-        <div class="arch-node is-core">
-          <h3>AudioStream</h3>
-          <p>Bun + Elysia · <code>/admin</code> · ONNX radio</p>
+
+        <div role="tabpanel" id="panel-deploy-linux" aria-labelledby="tab-deploy-linux" class="stack">
+          <div class="code-block">
+            <pre role="region" aria-label="Linux install command" tabindex="0"><code id="cmd-deploy-linux">curl -fsSL https://raw.githubusercontent.com/PXR05/audiostream/main/install.sh | sh -s -- --with-radio</code></pre>
+            <span class="copy">
+              <button type="button" class="copy-button" data-copy-target="cmd-deploy-linux"
+                aria-label="Copy Linux install command">
+                <svg class="px-icon icon-copy" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 6h12v2H8zM4 2h12v2H4zm2 6h2v12H6zM2 4h2v12H2zm6 16h12v2H8zM20 8h2v12h-2zm-4-4h2v2h-2zM4 16h2v2H4z" />
+                </svg>
+                <svg class="px-icon icon-check" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M10 18H8v-2h2v2Zm-2-2H6v-2h2v2Zm4-2v2h-2v-2h2Zm-6 0H4v-2h2v2Zm8 0h-2v-2h2v2Zm2-2h-2v-2h2v2Zm2-2h-2V8h2v2Zm2-2h-2V6h2v2Z" />
+                </svg>
+              </button>
+              <span class="tip" role="status"></span>
+            </span>
+          </div>
+
+          <div class="flag-bar" role="group" aria-label="Installer flags">
+            <button type="button" class="flag-toggle" data-install-flag="--with-radio" aria-pressed="true">--with-radio</button>
+            <button type="button" class="flag-toggle" data-install-flag="--yes" aria-pressed="false">--yes</button>
+            <button type="button" class="flag-toggle" data-install-flag="--dry-run" aria-pressed="false">--dry-run</button>
+            <button type="button" class="flag-toggle" data-install-flag="--dir" aria-pressed="false">--dir</button>
+          </div>
+
+          <p class="deploy-note">
+            Installs to <code>~/audiostream</code> and opens guided setup at
+            <code>/admin</code>.
+          </p>
+
+          <dl class="definition-list">
+            <dt><code>--with-radio</code></dt>
+            <dd>Download <code>effnet.onnx</code> into <code>./models</code>.</dd>
+            <dt><code>--dir PATH</code></dt>
+            <dd>Use a custom deployment directory.</dd>
+            <dt><code>--yes</code></dt>
+            <dd>Accept defaults without prompts.</dd>
+            <dt><code>--dry-run</code></dt>
+            <dd>Preview setup and <code>.env</code> without writing files.</dd>
+          </dl>
         </div>
-        <span class="arch-arrow" aria-hidden="true">→</span>
-        <ul class="arch-services">
-          <li>
-            <strong>PostgreSQL + pgvector</strong>
-            <span>Library, settings &amp; embeddings</span>
-          </li>
-          <li>
-            <strong>yt-dlp bridge</strong>
-            <span>Remote audio ingestion</span>
-          </li>
-          <li>
-            <strong>Local / S3</strong>
-            <span>Audio files &amp; cover art</span>
-          </li>
-        </ul>
+
+        <div role="tabpanel" id="panel-deploy-manage" aria-labelledby="tab-deploy-manage" class="stack" hidden>
+          <div class="code-block">
+            <pre role="region" aria-label="Docker Compose commands" tabindex="0"><code id="cmd-deploy-manage">docker compose ps
+docker compose logs --tail=100
+docker compose pull &amp;&amp; docker compose up --wait</code></pre>
+            <span class="copy">
+              <button type="button" class="copy-button" data-copy-target="cmd-deploy-manage"
+                aria-label="Copy Docker Compose commands">
+                <svg class="px-icon icon-copy" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 6h12v2H8zM4 2h12v2H4zm2 6h2v12H6zM2 4h2v12H2zm6 16h12v2H8zM20 8h2v12h-2zm-4-4h2v2h-2zM4 16h2v2H4z" />
+                </svg>
+                <svg class="px-icon icon-check" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M10 18H8v-2h2v2Zm-2-2H6v-2h2v2Zm4-2v2h-2v-2h2Zm-6 0H4v-2h2v2Zm8 0h-2v-2h2v2Zm2-2h-2v-2h2v2Zm2-2h-2V8h2v2Zm2-2h-2V6h2v2Z" />
+                </svg>
+              </button>
+              <span class="tip" role="status"></span>
+            </span>
+          </div>
+
+          <p class="deploy-note">
+            Defaults to <code>127.0.0.1:3000</code>. Set CORS origins in <code>/admin</code>. 
+            Configure <code>S3_*</code> variables in <code>.env</code> for object storage.
+          </p>
+        </div>
+
+        <div role="tabpanel" id="panel-deploy-dev" aria-labelledby="tab-deploy-dev" class="stack" hidden>
+          <div class="code-block">
+            <pre role="region" aria-label="Local development commands" tabindex="0"><code id="cmd-deploy-dev">bun install
+docker compose -f compose.dev.yaml up --wait
+bun run dev</code></pre>
+            <span class="copy">
+              <button type="button" class="copy-button" data-copy-target="cmd-deploy-dev"
+                aria-label="Copy local development commands">
+                <svg class="px-icon icon-copy" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 6h12v2H8zM4 2h12v2H4zm2 6h2v12H6zM2 4h2v12H2zm6 16h12v2H8zM20 8h2v12h-2zm-4-4h2v2h-2zM4 16h2v2H4z" />
+                </svg>
+                <svg class="px-icon icon-check" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M10 18H8v-2h2v2Zm-2-2H6v-2h2v2Zm4-2v2h-2v-2h2Zm-6 0H4v-2h2v2Zm8 0h-2v-2h2v2Zm2-2h-2v-2h2v2Zm2-2h-2V8h2v2Zm2-2h-2V6h2v2Z" />
+                </svg>
+              </button>
+              <span class="tip" role="status"></span>
+            </span>
+          </div>
+
+          <p class="deploy-note">
+            Requires Bun, Docker, and FFmpeg. Copy <code>.env.example</code> to <code>.env</code> and set
+            <code>YTDLP_SERVICE_URL=http://localhost:8080</code>.
+          </p>
+        </div>
       </div>
     </section>
 
@@ -153,12 +384,18 @@
         <h2 id="client-title">Client</h2>
       </div>
 
-      <div class="callout-panel">
-        <div class="callout-copy">
-          <h3>Cadence</h3>
+      <div class="client-row">
+        <div class="client-copy">
+          <div class="client-title">
+            <svg class="px-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M14 13h7v2h-7zm2 6h3v2h-3z" />
+              <path d="M14 13h2v8h-2zm5-6h2v12h-2zM3 13h7v2H3zm2 6h3v2H5z" />
+              <path d="M3 7h2v12H3zm5 6h2v8H8zM7 3h10v2H7zM5 5h2v2H5zm12 0h2v2h-2z" />
+            </svg>
+            <h3>Cadence</h3>
+          </div>
           <p class="muted">
-            Companion SvelteKit web player built for AudioStream - library
-            search, playlists, queue, mobile UI, and offline caching.
+            Companion SvelteKit web player with library search, synced lyrics, playlists, queue, and offline caching.
           </p>
         </div>
         <a class="button secondary" href="https://github.com/PXR05/cadence" target="_blank"
@@ -171,6 +408,8 @@
     <span>AudioStream</span>
     <nav class="footer-links" aria-label="Footer">
       <a href="https://github.com/PXR05/audiostream" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://raw.githubusercontent.com/PXR05/audiostream/main/install.sh" target="_blank"
+        rel="noopener noreferrer">install.sh</a>
       <a href="https://github.com/PXR05/cadence" target="_blank" rel="noopener noreferrer">Cadence</a>
     </nav>
   </footer>
