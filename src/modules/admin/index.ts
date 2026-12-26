@@ -153,6 +153,21 @@ function asset(name: string, contentType: string) {
   });
 }
 
+export function iconAsset(name: string, contentType: string) {
+  const isSvg = contentType === "image/svg+xml";
+  const headers: Record<string, string> = {
+    "Cache-Control": "public, max-age=86400",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Content-Type": isSvg ? `${contentType}; charset=utf-8` : contentType,
+  };
+  if (isSvg) {
+    headers["Content-Security-Policy"] =
+      "default-src 'none'; style-src 'unsafe-inline'";
+  }
+  return new Response(Bun.file(`./src/modules/admin/${name}`), { headers });
+}
+
 async function renderPage(page: keyof typeof pages) {
   const rewritten = new HTMLRewriter()
     .on("section[data-page]", {
@@ -203,6 +218,12 @@ export const adminController = new Elysia({ prefix: "/admin", tags: ["admin"] })
   .get("/dashboard.css", () => asset("dashboard.css", "text/css"))
   .get("/dashboard.js", () => asset("dashboard.js", "text/javascript"))
   .get("/management.js", () => asset("management.js", "text/javascript"))
+  .get("/favicon.svg", () => iconAsset("favicon.svg", "image/svg+xml"))
+  .get("/favicon.ico", () => iconAsset("favicon.ico", "image/x-icon"))
+  .get("/favicon-96x96.png", () => iconAsset("favicon-96x96.png", "image/png"))
+  .get("/apple-touch-icon.png", () =>
+    iconAsset("apple-touch-icon.png", "image/png"),
+  )
   .group("/api", (api) =>
     api
       .onError(({ error }) => {

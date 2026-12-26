@@ -5,6 +5,11 @@
     <meta name="color-scheme" content="dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>AudioStream Admin</title>
+    <meta name="theme-color" content="#0e0e10" />
+    <link rel="icon" type="image/png" href="/admin/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/svg+xml" href="/admin/favicon.svg" />
+    <link rel="shortcut icon" href="/admin/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/admin/apple-touch-icon.png" />
     <link rel="stylesheet" href="/admin/dashboard.css" />
     <script src="/admin/dashboard.js" defer></script>
     <script src="/admin/management.js" defer></script>
@@ -14,7 +19,12 @@
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="topbar" id="topbar" hidden>
       <div class="shell masthead">
-        <a class="brand" href="/admin">AudioStream</a>
+        <a class="brand" href="/admin">
+          <svg class="brand-mark" viewBox="0 0 353 600" fill="currentColor" aria-hidden="true">
+            <path d="M176.5 0L353 176.5V600L228.5 475.5V228.5L176.5 176.5L124.5 228.5V475.5L0 600V176.5Z" />
+          </svg>
+          <span>AudioStream</span>
+        </a>
         <nav class="header-nav" aria-label="Dashboard sections">
           <a href="/admin" data-nav="overview">Overview</a>
           <a href="/admin/library" data-nav="library">Library</a>
@@ -44,6 +54,9 @@
         hidden
         aria-labelledby="setup-title"
       >
+        <svg class="brand-mark sign-in-mark" viewBox="0 0 353 600" fill="currentColor" aria-hidden="true">
+          <path d="M176.5 0L353 176.5V600L228.5 475.5V228.5L176.5 176.5L124.5 228.5V475.5L0 600V176.5Z" />
+        </svg>
         <h1 id="setup-title">Welcome to AudioStream</h1>
         <p class="muted">
           Create your admin account, then optionally configure extra features.
@@ -541,6 +554,9 @@
         hidden
         aria-labelledby="login-title"
       >
+        <svg class="brand-mark sign-in-mark" viewBox="0 0 353 600" fill="currentColor" aria-hidden="true">
+          <path d="M176.5 0L353 176.5V600L228.5 475.5V228.5L176.5 176.5L124.5 228.5V475.5L0 600V176.5Z" />
+        </svg>
         <h1 id="login-title">Admin sign-in</h1>
         <p class="muted">Use your AudioStream administrator account.</p>
         <form id="login-form" class="stack">
@@ -2128,7 +2144,12 @@
       <div class="nav-drawer-scroller">
         <nav class="nav-drawer-sheet" aria-label="Mobile navigation">
           <div class="nav-drawer-header">
-            <span class="brand">AudioStream</span>
+            <span class="brand">
+              <svg class="brand-mark" viewBox="0 0 353 600" fill="currentColor" aria-hidden="true">
+                <path d="M176.5 0L353 176.5V600L228.5 475.5V228.5L176.5 176.5L124.5 228.5V475.5L0 600V176.5Z" />
+              </svg>
+              <span>AudioStream</span>
+            </span>
             <button
               id="drawer-close"
               class="button quiet icon-close"

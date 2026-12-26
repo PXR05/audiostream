@@ -13,7 +13,7 @@ import {
   SUPPORTED_API_VERSIONS,
   healthResponse,
 } from "./contract/version";
-import { adminController } from "./modules/admin";
+import { adminController, iconAsset } from "./modules/admin";
 import { audioController } from "./modules/audio";
 import { authController } from "./modules/auth";
 import { playlistController } from "./modules/playlist";
@@ -84,7 +84,7 @@ export function createApp() {
           },
         },
         exclude: {
-          paths: [/^\/admin/, /^\/auth/, /^\/audio/, /^\/playlist/, /^\/user/, "/"],
+          paths: [/^\/admin/, /^\/auth/, /^\/audio/, /^\/playlist/, /^\/user/, "/", "/favicon.ico"],
           staticFile: true,
         },
       }),
@@ -100,6 +100,7 @@ export function createApp() {
       }
     })
     .get("/", () => ({ message: ":)" }))
+    .get("/favicon.ico", () => iconAsset("favicon.ico", "image/x-icon"))
     .get(
       "/health",
       () => ({
@@ -116,9 +117,11 @@ export function createApp() {
       },
     )
     .onBeforeHandle(({ request, cookie }) => {
+      const pathname = new URL(request.url).pathname;
       if (
         process.env.NODE_ENV === "production" ||
-        new URL(request.url).pathname.startsWith("/admin")
+        pathname.startsWith("/admin") ||
+        pathname === "/favicon.ico"
       ) {
         return;
       }

@@ -179,11 +179,21 @@ pre {
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
   color: var(--text);
   text-decoration: none;
   font-size: var(--t-16);
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+
+.brand-mark {
+  height: 20px;
+  width: auto;
+  flex: none;
+  display: block;
 }
 
 .header-nav {
@@ -757,7 +767,6 @@ pre code {
   flex-wrap: wrap;
   padding: var(--s-24);
   background: var(--surface);
-  border-left: 2px solid var(--focus);
 }
 
 .client-copy {
@@ -785,6 +794,16 @@ pre code {
   padding-block: var(--s-32) var(--s-48);
   color: var(--muted);
   font-size: var(--t-12);
+}
+
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+}
+
+.footer-brand .brand-mark {
+  height: 14px;
 }
 
 .footer-links {
